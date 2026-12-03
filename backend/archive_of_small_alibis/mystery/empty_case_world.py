@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from time import monotonic_ns
 
 import z3
@@ -16,6 +17,7 @@ from .empty_case import (
     Access,
     AnyHistory,
     AtLocation,
+    ComparisonField,
     Counterexample,
     DifferentRemover,
     Evidence,
@@ -29,6 +31,7 @@ from .empty_case import (
     Query,
     RemovalWindow,
     RemoverOnRoster,
+    SameRemoverVariation,
     WithRemover,
 )
 from .solver import Failure, Result, Status, check, make_deadline
@@ -57,6 +60,11 @@ def _crosses(
     before: z3.BitVecRef, after: z3.BitVecRef, a: Location, b: Location
 ) -> z3.BoolRef:
     return z3.Or(z3.And(before == a, after == b), z3.And(before == b, after == a))
+
+
+@dataclass(frozen=True, slots=True)
+class CaseSearch(Result[History]):
+    evidence_support: frozenset[Evidence] = frozenset()
 
 
 class EmptyCaseSolver:
@@ -89,31 +97,50 @@ class EmptyCaseSolver:
         *,
         premises: tuple[Proposition, ...] = (),
         include_history: bool = False,
+        include_support: bool = False,
         timeout_ms: int = 5_000,
         deadline: int | None = None,
-    ) -> Result[History]:
+    ) -> CaseSearch:
         if not sources <= EMPTY_CASE.evidence:
             raise ValueError("Unknown evidence source.")
         limit = make_deadline(timeout_ms) if deadline is None else deadline
         if monotonic_ns() >= limit:
-            return Result(Status.INCONCLUSIVE, failure=Failure.TIMEOUT)
+            return CaseSearch(Status.INCONCLUSIVE, failure=Failure.TIMEOUT)
 
         self._solver.push()
         try:
+            ordered_sources = sorted(sources)
+            labels = {}
+            if include_support:
+                for source in ordered_sources:
+                    label = z3.Bool(f"evidence_{source}")
+                    labels[label] = source
+                    self._solver.assert_and_track(self._sources[source], label)
+            else:
+                self._solver.add(*(self._sources[source] for source in ordered_sources))
             self._solver.add(
-                *(self._sources[source] for source in sorted(sources)),
                 *(self._proposition(premise) for premise in premises),
                 *self._query(query),
             )
             result = check(self._solver, limit)
+            history = None
+            support = frozenset()
             if result.status is Status.SAT and include_history:
-                history = self._read_history(self._solver.model())
-                if monotonic_ns() >= limit:
-                    return Result(Status.INCONCLUSIVE, failure=Failure.TIMEOUT)
-                return Result(Status.SAT, history)
-            return Result(result.status, failure=result.failure)
+                try:
+                    history = self._read_history(self._solver.model())
+                except AttributeError, ValueError:
+                    return CaseSearch(
+                        Status.INCONCLUSIVE, failure=Failure.INVALID_HISTORY
+                    )
+            if result.status is Status.UNSAT and include_support:
+                support = frozenset(
+                    labels[label] for label in self._solver.unsat_core()
+                )
+            if monotonic_ns() >= limit:
+                return CaseSearch(Status.INCONCLUSIVE, failure=Failure.TIMEOUT)
+            return CaseSearch(result.status, history, result.failure, support)
         except z3.Z3Exception:
-            return Result(Status.INCONCLUSIVE, failure=Failure.EXECUTION_ERROR)
+            return CaseSearch(Status.INCONCLUSIVE, failure=Failure.EXECUTION_ERROR)
         finally:
             self._solver.pop()
 
@@ -257,6 +284,17 @@ class EmptyCaseSolver:
                 return [z3.Not(self._proposition(proposition))]
             case ExactHistory(history):
                 return self._exact_history(history)
+            case SameRemoverVariation(reference, field):
+                match field:
+                    case ComparisonField.REMOVAL_TIME:
+                        difference = self.removal_tick != reference.removal_tick
+                    case ComparisonField.HANDLING_ACCESS:
+                        difference = self.access != reference.access
+                    case None:
+                        difference = z3.Not(z3.And(*self._exact_history(reference)))
+                    case _:
+                        raise ValueError("Unknown comparison field.")
+                return [self.remover == reference.remover, difference]
         raise ValueError("Invalid history query.")
 
     def _exact_history(self, history: History) -> list[z3.BoolRef]:

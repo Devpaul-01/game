@@ -125,7 +125,25 @@ class ExactHistory:
     history: History
 
 
-type Query = AnyHistory | WithRemover | DifferentRemover | Counterexample | ExactHistory
+class ComparisonField(StrEnum):
+    REMOVAL_TIME = "removal_time"
+    HANDLING_ACCESS = "handling_access"
+
+
+@dataclass(frozen=True, slots=True)
+class SameRemoverVariation:
+    reference: History
+    field: ComparisonField | None = None
+
+
+type Query = (
+    AnyHistory
+    | WithRemover
+    | DifferentRemover
+    | Counterexample
+    | ExactHistory
+    | SameRemoverVariation
+)
 
 
 @dataclass(frozen=True, slots=True)
