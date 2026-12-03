@@ -8,6 +8,12 @@ The server-only model pins The Empty Case to its authored v1 release. Its timeli
 
 The engine checks complete modeled histories with Z3. Each search takes its own evidence selection. Accusation verification checks the entailment and relevance of individual claims, whether the claims identify the accused, and whether the cited evidence admits the accused and excludes other removers. The tests exercise the authored scenarios. [Case specification with spoilers](THE_EMPTY_CASE.md)
 
+## Ambiguity editor
+
+The server-side editor starts with all evidence active and binds each run to a case release, evaluator version, and selection revision. When the remover is unique, the explanation marks a set of sources that jointly rules out every other remover. The solver can find more than one sufficient set. An older result remains available by run number after a selection edit.
+
+The editor's result, explanation, comparison, and clue inspection have separate response views. Clue inspection grants visibility within that experiment. Public routes, a browser interface, and durable experiment saves are pending. [Editor architecture](ARCHITECTURE.md#7-playable-ambiguity-editor)
+
 ## Local development
 
 Use Python 3.14 with uv and Node.js 24 with npm. Run these commands from the repository root. In Windows PowerShell, use `npm.cmd` if running the npm PowerShell script is restricted. [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/)
