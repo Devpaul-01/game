@@ -16,14 +16,19 @@ from archive_of_small_alibis.editor.views import (
     inspect_source,
     workspace,
 )
-from archive_of_small_alibis.mystery.ambiguity import Ambiguity
-from archive_of_small_alibis.mystery.empty_case import (
+from archive_of_small_alibis.mystery.cases.empty_case.ambiguity import Ambiguity
+from archive_of_small_alibis.mystery.cases.empty_case.evidence_cards import (
+    EVIDENCE_CARDS,
+)
+from archive_of_small_alibis.mystery.cases.empty_case.proof import (
+    Verdict,
+    VerdictStatus,
+)
+from archive_of_small_alibis.mystery.cases.empty_case.release import (
     EMPTY_CASE,
-    ComparisonField,
     Evidence,
 )
-from archive_of_small_alibis.mystery.evidence_cards import EVIDENCE_CARDS
-from archive_of_small_alibis.mystery.proof import Verdict, VerdictStatus
+from archive_of_small_alibis.mystery.cases.empty_case.vocabulary import ComparisonField
 
 MISSED = Evidence.COURIER_RECORDING
 BAY = Evidence.BAY_CAMERA

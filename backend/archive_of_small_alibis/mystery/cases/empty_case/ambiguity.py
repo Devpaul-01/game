@@ -1,18 +1,20 @@
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
-from .empty_case import (
+from ...solver import Failure, Status, make_deadline
+from .release import (
     EMPTY_CASE,
+    Evidence,
+    History,
+)
+from .vocabulary import (
     ComparisonField,
     DifferentRemover,
-    Evidence,
     ExactHistory,
-    History,
     SameRemoverVariation,
     WithRemover,
 )
-from .empty_case_world import CaseSearch, EmptyCaseSolver
-from .solver import Failure, Status, make_deadline
+from .world import CaseSearch, EmptyCaseSolver
 
 
 @dataclass(frozen=True, slots=True)

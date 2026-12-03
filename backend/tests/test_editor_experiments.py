@@ -10,9 +10,18 @@ from archive_of_small_alibis.editor.experiments import (
     SelectionConflict,
     run_analysis,
 )
-from archive_of_small_alibis.mystery.ambiguity import Ambiguity, Selection
-from archive_of_small_alibis.mystery.empty_case import EMPTY_CASE, Evidence
-from archive_of_small_alibis.mystery.proof import Verdict, VerdictStatus
+from archive_of_small_alibis.mystery.cases.empty_case.ambiguity import (
+    Ambiguity,
+    Selection,
+)
+from archive_of_small_alibis.mystery.cases.empty_case.proof import (
+    Verdict,
+    VerdictStatus,
+)
+from archive_of_small_alibis.mystery.cases.empty_case.release import (
+    EMPTY_CASE,
+    Evidence,
+)
 
 FULL = EMPTY_CASE.evidence
 

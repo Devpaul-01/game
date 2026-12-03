@@ -2,7 +2,13 @@ from dataclasses import replace
 
 import pytest
 
-from archive_of_small_alibis.mystery.empty_case import (
+from archive_of_small_alibis.mystery.cases.empty_case.proof import (
+    CitedClaim,
+    Gap,
+    VerdictStatus,
+    verify_accusation,
+)
+from archive_of_small_alibis.mystery.cases.empty_case.release import (
     ALIBI_END,
     ALIBI_START,
     DOOR_LOG,
@@ -12,26 +18,22 @@ from archive_of_small_alibis.mystery.empty_case import (
     LAST_TICK,
     VISITOR_PHOTO,
     Access,
+    Evidence,
+    Location,
+    Person,
+)
+from archive_of_small_alibis.mystery.cases.empty_case.vocabulary import (
     AtLocation,
     Counterexample,
     DifferentRemover,
-    Evidence,
     ExactHistory,
     IncidentPhotoBy,
-    Location,
-    Person,
     PublicDoorOpening,
     RemovalWindow,
     RemoverOnRoster,
     WithRemover,
 )
-from archive_of_small_alibis.mystery.empty_case_world import EmptyCaseSolver
-from archive_of_small_alibis.mystery.proof import (
-    CitedClaim,
-    Gap,
-    VerdictStatus,
-    verify_accusation,
-)
+from archive_of_small_alibis.mystery.cases.empty_case.world import EmptyCaseSolver
 from archive_of_small_alibis.mystery.solver import Failure, Status
 
 FULL = EMPTY_CASE.evidence

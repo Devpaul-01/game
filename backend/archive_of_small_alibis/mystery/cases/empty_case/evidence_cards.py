@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from .empty_case import Evidence
+from .release import Evidence
 
 
 @dataclass(frozen=True, slots=True)

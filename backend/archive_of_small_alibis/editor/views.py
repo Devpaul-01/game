@@ -2,16 +2,16 @@ from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
 
-from ..mystery.ambiguity import Ambiguity
-from ..mystery.empty_case import (
+from ..mystery.cases.empty_case.ambiguity import Ambiguity
+from ..mystery.cases.empty_case.evidence_cards import EVIDENCE_CARDS, EvidenceCard
+from ..mystery.cases.empty_case.release import (
     EMPTY_CASE,
     Access,
-    ComparisonField,
     Evidence,
     History,
     Person,
 )
-from ..mystery.evidence_cards import EVIDENCE_CARDS, EvidenceCard
+from ..mystery.cases.empty_case.vocabulary import ComparisonField
 from .experiments import Editor, EditorUnavailable, Experiment, Run
 
 PHOTO_SOURCES = frozenset({Evidence.VISITOR_PHOTO, Evidence.INCIDENT_PHOTO})

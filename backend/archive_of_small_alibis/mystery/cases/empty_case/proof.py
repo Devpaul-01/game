@@ -1,23 +1,25 @@
 from dataclasses import dataclass
 from enum import StrEnum
 
-from .empty_case import (
+from ...solver import Failure, Status, make_deadline
+from .release import (
     INCIDENT_PHOTO,
     REGISTERED_STAFF,
     VISITOR_PHOTO,
-    AtLocation,
-    Counterexample,
-    DifferentRemover,
     Evidence,
     Location,
     Person,
+)
+from .vocabulary import (
+    AtLocation,
+    Counterexample,
+    DifferentRemover,
     Proposition,
     RemovalWindow,
     RemoverOnRoster,
     WithRemover,
 )
-from .empty_case_world import EmptyCaseSolver
-from .solver import Failure, Status, make_deadline
+from .world import EmptyCaseSolver
 
 
 @dataclass(frozen=True, slots=True)

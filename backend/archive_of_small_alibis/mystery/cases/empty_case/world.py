@@ -3,7 +3,8 @@ from time import monotonic_ns
 
 import z3
 
-from .empty_case import (
+from ...solver import Failure, Result, Status, check, make_deadline
+from .release import (
     ALIBI_END,
     ALIBI_START,
     DOOR_LOG,
@@ -15,17 +16,19 @@ from .empty_case import (
     TICKS,
     VISITOR_PHOTO,
     Access,
+    Evidence,
+    History,
+    Location,
+    Person,
+)
+from .vocabulary import (
     AnyHistory,
     AtLocation,
     ComparisonField,
     Counterexample,
     DifferentRemover,
-    Evidence,
     ExactHistory,
-    History,
     IncidentPhotoBy,
-    Location,
-    Person,
     Proposition,
     PublicDoorOpening,
     Query,
@@ -34,7 +37,6 @@ from .empty_case import (
     SameRemoverVariation,
     WithRemover,
 )
-from .solver import Failure, Result, Status, check, make_deadline
 
 NO_PERSON = len(Person)
 NO_TIME = 0

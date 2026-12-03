@@ -2,27 +2,29 @@ from dataclasses import replace
 
 import pytest
 
-from archive_of_small_alibis.mystery import ambiguity
-from archive_of_small_alibis.mystery.ambiguity import (
+from archive_of_small_alibis.mystery.cases.empty_case import ambiguity
+from archive_of_small_alibis.mystery.cases.empty_case.ambiguity import (
     Ambiguity,
     Selection,
     analyze,
     check_restoration,
 )
-from archive_of_small_alibis.mystery.empty_case import (
+from archive_of_small_alibis.mystery.cases.empty_case.release import (
     ALIBI_END,
     ALIBI_START,
     DOOR_LOG,
     EMPTY_CASE,
     FIRST_TICK,
-    AtLocation,
     Evidence,
-    ExactHistory,
     Location,
     Person,
+)
+from archive_of_small_alibis.mystery.cases.empty_case.vocabulary import (
+    AtLocation,
+    ExactHistory,
     WithRemover,
 )
-from archive_of_small_alibis.mystery.empty_case_world import EmptyCaseSolver
+from archive_of_small_alibis.mystery.cases.empty_case.world import EmptyCaseSolver
 from archive_of_small_alibis.mystery.solver import Failure, Status
 
 FULL = EMPTY_CASE.evidence

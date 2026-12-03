@@ -1,9 +1,12 @@
 from dataclasses import dataclass, replace
 from uuid import UUID, uuid4
 
-from ..mystery.ambiguity import Analysis, Selection, analyze
-from ..mystery.empty_case import EMPTY_CASE, Evidence
-from ..mystery.proof import Verdict, VerdictStatus
+from ..mystery.cases.empty_case.ambiguity import Analysis, Selection, analyze
+from ..mystery.cases.empty_case.proof import Verdict, VerdictStatus
+from ..mystery.cases.empty_case.release import (
+    EMPTY_CASE,
+    Evidence,
+)
 
 
 class EditorUnavailable(LookupError):
