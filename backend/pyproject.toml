@@ -1,0 +1,27 @@
+[project]
+name = "archive-of-small-alibis"
+version = "0.1.0"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "fastapi>=0.121,<1",
+    "pydantic>=2,<3",
+    "uvicorn>=0.38,<1",
+    "z3-solver>=4.15,<5",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2",
+    "pytest>=9,<10",
+    "ruff>=0.14,<1",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
