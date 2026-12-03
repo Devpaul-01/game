@@ -1,0 +1,33 @@
+# Archive of Small Alibis
+
+The local application serves the React case-file shell and a FastAPI liveness endpoint. See the product requirements for playtest scope and the architecture for component boundaries and release checks. [Product requirements](PRD.md) · [Architecture](ARCHITECTURE.md)
+
+## Mystery verification
+
+The server-only model pins The Empty Case to its authored v1 release. Its timeline uses 30-second slots from 6:08 to 6:16 p.m. This captures the canonical removal time and lets a history extend beyond either photograph when that source is set aside. Adjacent locations can be crossed in one step. The case specifies connectivity and leaves travel durations open.
+
+The engine checks complete modeled histories with Z3. Each search takes its own evidence selection. Accusation verification checks the entailment and relevance of individual claims, whether the claims identify the accused, and whether the cited evidence admits the accused and excludes other removers. The tests exercise the authored scenarios. [Case specification with spoilers](THE_EMPTY_CASE.md)
+
+## Local development
+
+Use Python 3.14 with uv and Node.js 24 with npm. Run these commands from the repository root. In Windows PowerShell, use `npm.cmd` if running the npm PowerShell script is restricted. [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/)
+
+```sh
+uv sync --project backend --locked
+npm --prefix frontend ci
+npm --prefix frontend run build
+uv run --project backend --locked uvicorn --app-dir backend archive_of_small_alibis.main:app
+```
+
+Open <http://127.0.0.1:8000/>. The same server answers <http://127.0.0.1:8000/health/live>. Build the frontend before starting FastAPI. For frontend-only hot reload, run `npm --prefix frontend run dev`.
+
+## Checks
+
+```sh
+uv run --project backend --locked pytest backend/tests
+uv run --project backend --locked ruff check backend
+uv run --project backend --locked ruff format --check backend
+npm --prefix frontend run lint
+npm --prefix frontend run typecheck
+npm --prefix frontend run build
+```
