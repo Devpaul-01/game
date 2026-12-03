@@ -14,6 +14,12 @@ The server-side editor starts with all evidence active and binds each run to a c
 
 The editor's result, explanation, comparison, and clue inspection have separate response views. Clue inspection grants visibility within that experiment. Public routes, a browser interface, and durable experiment saves are pending. [Editor architecture](ARCHITECTURE.md#7-playable-ambiguity-editor)
 
+## Accusation drafts
+
+The Empty Case lives in `mystery/cases/empty_case` within the server package. The manual builder and prose translator share the same draft schema and explicit submission function. The translator sends the player's prose and only records named in that prose that the current attempt has discovered. It leaves unclear fields for review. Submitting an edited draft checks its claims and evidence against the player's current discoveries through the existing Z3 verifier.
+
+The Groq adapter is available for server integration. Connecting it to a private route and the browser review flow still requires attempt authorization, opt-in, quota accounting, and Playwright coverage.
+
 ## Local development
 
 Use Python 3.14 with uv and Node.js 24 with npm. Run these commands from the repository root. In Windows PowerShell, use `npm.cmd` if running the npm PowerShell script is restricted. [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/)
