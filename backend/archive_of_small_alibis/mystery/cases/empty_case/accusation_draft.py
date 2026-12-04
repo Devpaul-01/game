@@ -40,7 +40,7 @@ def clock_tick(time: str) -> int:
 class DraftFields(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
-    sources: Annotated[tuple[SourceId, ...], Field(max_length=9)]
+    sources: Annotated[tuple[SourceId, ...], Field(max_length=9, strict=False)]
 
 
 class WindowDraft(DraftFields):
@@ -81,7 +81,7 @@ class AccusationDraft(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
     suspect: Staff | None
-    claims: Annotated[tuple[ClaimDraft, ...], Field(max_length=12)]
+    claims: Annotated[tuple[ClaimDraft, ...], Field(max_length=12, strict=False)]
 
 
 class IncompleteAccusation(ValueError):
