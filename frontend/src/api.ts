@@ -1,0 +1,88 @@
+export type EvidenceRef = { id: string; title: string };
+
+export type EvidenceCard = Omit<EvidenceRef, "id"> & {
+  source_id: string;
+  provenance: string;
+  establishes: string;
+  limits: string;
+  text_equivalent: string;
+};
+
+export type Lead = { id: string; title: string; description: string; visited: boolean };
+export type Topic = { id: string; label: string };
+export type Witness = {
+  id: string;
+  name: string;
+  role: string;
+  topics: Topic[];
+  statements: { text: string; question: string | null }[];
+};
+
+export type Attempt = {
+  id: string;
+  case_version: number;
+  solved: boolean;
+  leads: Lead[];
+  evidence: EvidenceRef[];
+  witnesses: Witness[];
+};
+
+export type CaseFile = { title: string; incident: string; resume_notice: string };
+export type Staff = "mara" | "elias" | "jo";
+
+type Sources = { sources: string[] };
+export type Claim = Sources & (
+  | { kind: "removal_window"; after: string | null; by: string | null }
+  | { kind: "remover_on_roster" }
+  | { kind: "at_location"; person: Staff | null; location: string | null; start: string | null; end: string | null }
+  | { kind: "public_door_opening"; time: string | null }
+  | { kind: "incident_photo_by"; person: Staff | null }
+);
+export type Draft = { suspect: Staff | null; claims: Claim[] };
+export type Verdict = {
+  status: "supported" | "unsupported" | "inconclusive";
+  gap: string | null;
+  claim_index: number | null;
+};
+
+export class ApiError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`/api${path}`, init);
+  if (!response.ok) {
+    const data: { detail?: unknown } = await response.json().catch(() => ({}));
+    const detail = typeof data.detail === "string" ? data.detail : "Review the fields and try again.";
+    throw new ApiError(response.status, detail);
+  }
+  return response.status === 204 ? (undefined as T) : response.json();
+}
+
+export function send<T>(path: string, body?: object): Promise<T> {
+  return request(path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+}
+
+export function command(attempt: Attempt) {
+  return { attempt_id: attempt.id, case_version: attempt.case_version };
+}
+
+export const names: Record<Staff, string> = {
+  mara: "Mara Vale",
+  elias: "Elias Reed",
+  jo: "Jo Bell",
+};
+
+export const claimLabels: Record<Claim["kind"], string> = {
+  removal_window: "Removal time window",
+  remover_on_roster: "Remover was registered",
+  at_location: "Person at a location",
+  public_door_opening: "Public door opened",
+  incident_photo_by: "Staff photo filed by",
+};

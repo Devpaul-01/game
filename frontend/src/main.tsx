@@ -1,14 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-
-function CaseFile() {
-  return (
-    <main>
-      <h1>Archive of Small Alibis</h1>
-      <p>The Empty Case</p>
-    </main>
-  );
-}
+import App from "./App";
+import "./styles.css";
 
 const root = document.getElementById("root");
 if (!root) {
@@ -17,6 +10,6 @@ if (!root) {
 
 createRoot(root).render(
   <StrictMode>
-    <CaseFile />
+    <App />
   </StrictMode>,
 );

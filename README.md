@@ -1,6 +1,6 @@
 # Archive of Small Alibis
 
-The local application serves the React case-file shell and a FastAPI liveness endpoint. See the product requirements for playtest scope and the architecture for component boundaries and release checks. [Product requirements](PRD.md) · [Architecture](ARCHITECTURE.md)
+The local preview serves the investigation desk, evidence, prepared interviews, structured accusations, and accepted proof review from a single FastAPI origin. Progress is isolated by browser profile and lasts while the preview server runs. [Product requirements](PRD.md) · [Architecture](ARCHITECTURE.md)
 
 ## Mystery verification
 
@@ -28,10 +28,10 @@ Use Python 3.14 with uv and Node.js 24 with npm. Run these commands from the rep
 uv sync --project backend --locked
 npm --prefix frontend ci
 npm --prefix frontend run build
-uv run --project backend --locked uvicorn --app-dir backend archive_of_small_alibis.main:app
+uv run --project backend --locked uvicorn --app-dir backend archive_of_small_alibis.preview:app --host 127.0.0.1
 ```
 
-Open <http://127.0.0.1:8000/>. The same server answers <http://127.0.0.1:8000/health/live>. Build the frontend before starting FastAPI. For frontend-only hot reload, run `npm --prefix frontend run dev`.
+Open <http://127.0.0.1:8000/>. The same server answers <http://127.0.0.1:8000/health/live>. Build the frontend before starting FastAPI.
 
 ## Checks
 
@@ -42,4 +42,11 @@ uv run --project backend --locked ruff format --check backend
 npm --prefix frontend run lint
 npm --prefix frontend run typecheck
 npm --prefix frontend run build
+```
+
+Install Playwright's Chromium once and run the browser suite against the preview server.
+
+```sh
+npm --prefix frontend exec -- playwright install chromium
+npm --prefix frontend run test:e2e
 ```
