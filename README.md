@@ -18,7 +18,7 @@ The editor's result, explanation, comparison, and clue inspection have separate 
 
 The Empty Case lives in `mystery/cases/empty_case` within the server package. The manual builder and prose translator share the same draft schema and explicit submission function. The translator sends the player's prose and only records named in that prose that the current attempt has discovered. It leaves unclear fields for review. Submitting an edited draft checks its claims and evidence against the player's current discoveries through the existing Z3 verifier.
 
-The Groq adapter is available for server integration. Connecting it to a private route and the browser review flow still requires attempt authorization, opt-in, quota accounting, and Playwright coverage.
+To enable optional prose translation in the local preview, set `GROQ_API_KEY` for the server process. Each player must opt in before translating. The structured builder remains available without a key or if translation fails. Preview rate limits reset when the server restarts.
 
 ## Local development
 

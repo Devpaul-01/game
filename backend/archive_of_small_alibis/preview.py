@@ -2,14 +2,17 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import asdict, dataclass, replace
+from dataclasses import asdict, dataclass, field, replace
 from hashlib import sha256
+from os import getenv
 from secrets import token_urlsafe
 from threading import RLock
+from time import monotonic
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .main import FRONTEND_DIST, create_app
@@ -18,6 +21,7 @@ from .mystery.cases.empty_case.accusation_draft import (
     submit_accusation,
 )
 from .mystery.cases.empty_case.evidence_cards import EVIDENCE_CARDS
+from .mystery.cases.empty_case.groq_translation import GroqTranslationProvider
 from .mystery.cases.empty_case.investigation import (
     CASE_TITLE,
     INCIDENT,
@@ -36,6 +40,13 @@ from .mystery.cases.empty_case.investigation import (
 )
 from .mystery.cases.empty_case.proof import VerdictStatus
 from .mystery.cases.empty_case.release import EMPTY_CASE, Evidence
+from .mystery.cases.empty_case.translation import (
+    MAX_PROSE,
+    Translation,
+    TranslationProvider,
+    TranslationStatus,
+    translate_accusation,
+)
 
 COOKIE = "__Host-small-alibis"
 SESSION_AGE = 60 * 60 * 24 * 365
@@ -44,12 +55,15 @@ SESSION_AGE = 60 * 60 * 24 * 365
 @dataclass
 class Session:
     attempt: Attempt | None = None
+    translation_dispatches: list[float] = field(default_factory=list)
 
 
 class PreviewStore:
     def __init__(self) -> None:
         self._sessions: dict[bytes, Session] = {}
         self._lock = RLock()
+        self._translation_dispatches: list[float] = []
+        self._translations_running = 0
 
     def issue(self, token: str | None) -> str:
         with self._lock:
@@ -68,6 +82,31 @@ class PreviewStore:
             if session is None:
                 raise HTTPException(401, "Start a browser session first.")
             yield session
+
+    def reserve_translation(self, session: Session) -> bool:
+        with self._lock:
+            now = monotonic()
+            session.translation_dispatches[:] = [
+                sent for sent in session.translation_dispatches if now - sent < 86_400
+            ]
+            self._translation_dispatches[:] = [
+                sent for sent in self._translation_dispatches if now - sent < 86_400
+            ]
+            if (
+                len(session.translation_dispatches) >= 24
+                or len(self._translation_dispatches) >= 120
+                or sum(now - sent < 60 for sent in self._translation_dispatches) >= 5
+                or self._translations_running >= 2
+            ):
+                return False
+            session.translation_dispatches.append(now)
+            self._translation_dispatches.append(now)
+            self._translations_running += 1
+            return True
+
+    def finish_translation(self) -> None:
+        with self._lock:
+            self._translations_running -= 1
 
 
 class AttemptRequest(BaseModel):
@@ -94,6 +133,11 @@ class InterviewRequest(AttemptRequest):
 
 class AccusationRequest(AttemptRequest):
     draft: AccusationDraft
+
+
+class TranslationRequest(AttemptRequest):
+    prose: str = Field(max_length=MAX_PROSE)
+    consent: Literal[True]
 
 
 def _require_origin(request: Request) -> None:
@@ -156,7 +200,9 @@ def _attempt_view(attempt: Attempt) -> dict:
     }
 
 
-def create_preview_app(frontend_dist=FRONTEND_DIST):
+def create_preview_app(
+    frontend_dist=FRONTEND_DIST, *, translator: TranslationProvider | None = None
+):
     app = create_app(frontend_dist)
     app.add_middleware(
         TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
@@ -257,6 +303,28 @@ def create_preview_app(frontend_dist=FRONTEND_DIST):
             "claim_index": verdict.claim_index,
         }
 
+    @api.post("/attempt/accusations/translate")
+    def translate(command: TranslationRequest, request: Request):
+        token = request.cookies.get(COOKIE)
+        if not command.prose.strip():
+            raise HTTPException(422, "Enter the accusation you want to translate.")
+        with store.session(token) as session:
+            attempt = _active(session, command)
+            if attempt.accepted_proof is not None:
+                raise HTTPException(409, "This case is already solved.")
+            if translator is None or not store.reserve_translation(session):
+                return Translation(TranslationStatus.UNAVAILABLE)
+        try:
+            outcome = translate_accusation(
+                command.prose, attempt.discovered, translator
+            )
+        finally:
+            store.finish_translation()
+        with store.session(token) as session:
+            if _active(session, command).accepted_proof is not None:
+                raise HTTPException(409, "This case is already solved.")
+        return outcome
+
     @api.get("/attempt/proof")
     def proof(request: Request):
         with store.session(request.cookies.get(COOKIE)) as session:
@@ -271,4 +339,7 @@ def create_preview_app(frontend_dist=FRONTEND_DIST):
     return app
 
 
-app = create_preview_app()
+groq_api_key = getenv("GROQ_API_KEY", "").strip()
+app = create_preview_app(
+    translator=GroqTranslationProvider(groq_api_key) if groq_api_key else None
+)

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { ApiError, command, names, request, send } from "./api";
 import type { Attempt, CaseFile, Claim, Draft, EvidenceCard, Verdict, Witness } from "./api";
 import { ProofBuilder } from "./ProofBuilder";
+import { ProseTranslation } from "./ProseTranslation";
 
 type Page = "file" | "leads" | "evidence" | "accusation" | "review";
 
@@ -89,6 +90,7 @@ export default function App() {
   const [selectedWitness, selectWitness] = useState<string>();
   const [card, setCard] = useState<EvidenceCard>();
   const [draft, setDraft] = useState<Draft>({ suspect: null, claims: [] });
+  const [prose, setProse] = useState("");
   const [review, setReview] = useState<Draft>();
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState("");
@@ -232,6 +234,10 @@ export default function App() {
         {page === "accusation" && <section className="content-column">
           <h2>Build your accusation</h2>
           <p>Choose a suspect and cite discovered evidence for each claim.</p>
+          <ProseTranslation attempt={attempt} prose={prose} onChange={setProse} onReview={(suggested) => {
+            setDraft(suggested);
+            setVerdict(undefined);
+          }} />
           {verdict && verdict.status !== "supported" && <p className="message" role="status">
             {verdict.claim_index !== null ? `Claim ${verdict.claim_index + 1}. ` : ""}
             {verdict.status === "inconclusive"

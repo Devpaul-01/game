@@ -1,5 +1,8 @@
 from fastapi.testclient import TestClient
 
+from archive_of_small_alibis.mystery.cases.empty_case.translation import (
+    TranslationRequest,
+)
 from archive_of_small_alibis.preview import create_preview_app
 
 ORIGIN = "https://testserver"
@@ -41,3 +44,41 @@ def test_preview_checks_session_origin_and_discovery() -> None:
         )
         assert client.get("/api/attempt/evidence/E02").status_code == 200
         assert other.get("/api/attempt/evidence/E02").status_code == 404
+
+
+def test_translation_needs_opt_in_and_never_accepts_a_proof() -> None:
+    class Provider:
+        def __init__(self) -> None:
+            self.requests: list[TranslationRequest] = []
+
+        def generate(self, request: TranslationRequest, *, timeout_ms: int) -> str:
+            self.requests.append(request)
+            assert timeout_ms > 0
+            return (
+                '{"suspect":"elias","suspect_quotation":"I accuse Elias.","claims":[]}'
+            )
+
+    provider = Provider()
+    with TestClient(create_preview_app(translator=provider), base_url=ORIGIN) as client:
+        client.headers["Origin"] = ORIGIN
+        client.post("/api/session")
+        attempt = client.post("/api/attempt/start").json()
+        payload = {
+            "attempt_id": attempt["id"],
+            "case_version": 1,
+            "prose": "I accuse Elias.",
+        }
+        path = "/api/attempt/accusations/translate"
+        assert client.post(path, json={**payload, "consent": False}).status_code == 422
+        assert not provider.requests
+
+        for _ in range(5):
+            result = client.post(path, json={**payload, "consent": True})
+            assert result.json() == {
+                "status": "needs_clarification",
+                "draft": {"suspect": "elias", "claims": []},
+            }
+        throttled = client.post(path, json={**payload, "consent": True})
+        assert throttled.json() == {"status": "unavailable", "draft": None}
+        assert len(provider.requests) == 5 and not provider.requests[0].evidence
+        assert client.get("/api/attempt/proof").status_code == 404
