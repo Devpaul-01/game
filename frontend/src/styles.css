@@ -107,3 +107,6 @@ main { width: min(72rem, calc(100% - 2.5rem)); margin-inline: auto; padding-bloc
 .timeline-list li { border-bottom: 1px solid var(--border); padding-block: 0.65rem; }
 .timeline-list li:last-child { border-bottom: 0; }
 .timeline-list h4 { margin: 0; }
+
+.note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.timeline-annotate { margin-inline-start: 0.5rem; }

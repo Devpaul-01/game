@@ -10,6 +10,7 @@ from .investigation import (
     Attempt,
     Topic,
     Witness,
+    statement_id,
 )
 from .release import Evidence
 
@@ -68,7 +69,7 @@ def timeline(attempt: Attempt) -> tuple[TimelineEntry, ...]:
     )
     claims = (
         TimelineEntry(
-            f"statement-{index}",
+            statement_id(index),
             "witness claim",
             time,
             "Relative time, as reported",

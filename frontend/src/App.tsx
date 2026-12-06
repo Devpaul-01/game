@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { ApiError, command, names, request, send } from "./api";
 import type { Attempt, CaseFile, Claim, Draft, EvidenceCard, Verdict, Witness } from "./api";
+import { Notebook } from "./Notebook";
 import { CaseTimeline } from "./CaseTimeline";
 import { InvestigationHints } from "./InvestigationHints";
 import { CaseReconstruction } from "./CaseReconstruction";
@@ -11,7 +12,7 @@ import { RecordCard } from "./RecordCard";
 import { ProofBuilder } from "./ProofBuilder";
 import { ProseTranslation } from "./ProseTranslation";
 
-type Page = "file" | "leads" | "evidence" | "accusation" | "review" | "editor" | "hints" | "timeline";
+type Page = "file" | "leads" | "evidence" | "accusation" | "review" | "editor" | "hints" | "timeline" | "notebook";
 
 const feedback: Record<string, string> = {
   no_claims: "Add a claim that supports your accusation.",
@@ -82,6 +83,7 @@ export default function App() {
   const [attempt, setAttempt] = useState<Attempt>();
   const [page, setPage] = useState<Page>("file");
   const [selectedWitness, selectWitness] = useState<string>();
+  const [annotation, setAnnotation] = useState<string>();
   const [card, setCard] = useState<EvidenceCard>();
   const [draft, setDraft] = useState<Draft>({ suspect: null, claims: [] });
   const [prose, setProse] = useState("");
@@ -148,6 +150,7 @@ export default function App() {
 
   function tab(next: Page) {
     setProblem("");
+    if (next === "notebook") setAnnotation(undefined);
     if (next === "review") void perform(openReview);
     else setPage(next);
   }
@@ -182,10 +185,15 @@ export default function App() {
             : <button aria-current={page === "accusation" ? "page" : undefined} onClick={() => tab("accusation")}>Accusation</button>}
           {attempt.solved && <button aria-current={page === "editor" ? "page" : undefined}
             onClick={() => tab("editor")}>Ambiguity editor</button>}
+          <button aria-current={page === "notebook" ? "page" : undefined} onClick={() => tab("notebook")}>Notebook</button>
           <button aria-current={page === "timeline" ? "page" : undefined} onClick={() => tab("timeline")}>Timeline</button>
           <button aria-current={page === "hints" ? "page" : undefined} onClick={() => tab("hints")}>Hints</button>
         </nav>
-        {page === "timeline" && <CaseTimeline attempt={attempt} />}
+        {page === "timeline" && <CaseTimeline attempt={attempt} onAnnotate={(id) => { setAnnotation(id); setPage("notebook"); }} />}
+        {page === "notebook" && <Notebook key={`${attempt.id}-${annotation ?? "notes"}`} attempt={attempt} initialLink={annotation}
+          onUpdate={(updated) => setAttempt((current) => current?.id === updated.id ? {
+            ...current, notes: updated.notes, notebook_revision: updated.notebook_revision,
+          } : current)} />}
         {page === "hints" && <InvestigationHints attempt={attempt} pending={pending} onRequest={() => void perform(async () => {
           setAttempt(await send<Attempt>("/attempt/hints", { ...command(attempt), received: attempt.hints.length }));
         })} />}

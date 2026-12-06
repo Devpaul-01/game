@@ -2,12 +2,12 @@
 
 from dataclasses import asdict, replace
 from os import getenv
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from psycopg import Error as DatabaseError
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import JSONResponse
 
@@ -37,12 +37,15 @@ from .mystery.cases.empty_case.investigation import (
     WITNESS_LABELS,
     Attempt,
     Lead,
+    Note,
+    NoteKind,
     Topic,
     Unavailable,
     Witness,
     inspect_lead,
     interview,
     start_attempt,
+    statement_id,
 )
 from .mystery.cases.empty_case.proof import Verdict, VerdictStatus
 from .mystery.cases.empty_case.reconstruction import RECONSTRUCTION
@@ -74,6 +77,17 @@ class RestartRequest(AttemptRequest):
 
 class HintRequest(AttemptRequest):
     received: int = Field(ge=0)
+
+
+class NotebookRequest(AttemptRequest):
+    kind: Literal["notebook"]
+    revision: int = Field(ge=0)
+    note_id: UUID
+    note_kind: NoteKind
+    text: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)
+    ]
+    links: tuple[Annotated[str, Field(max_length=40)], ...] = Field(max_length=20)
 
 
 class InspectionRequest(AttemptRequest):
@@ -169,6 +183,8 @@ def _attempt_view(attempt: Attempt) -> dict:
         "solved": attempt.accepted_proof is not None,
         "hints": attempt.hints,
         "timeline": timeline(attempt),
+        "notes": attempt.notes,
+        "notebook_revision": attempt.notebook_revision,
         "can_request_hint": attempt.accepted_proof is None
         and next_hint(attempt.discovered, len(attempt.hints)) is not None,
         "leads": [
@@ -195,8 +211,12 @@ def _attempt_view(attempt: Attempt) -> dict:
                     for topic in TOPICS[witness]
                 ],
                 "statements": [
-                    {"text": statement.text, "question": statement.question}
-                    for statement in attempt.statements
+                    {
+                        "id": statement_id(index),
+                        "text": statement.text,
+                        "question": statement.question,
+                    }
+                    for index, statement in enumerate(attempt.statements)
                     if statement.witness is witness
                 ],
             }
@@ -302,6 +322,47 @@ def create_preview_app(
                     409, "No further hint is available for this investigation."
                 )
             session.attempt = replace(attempt, hints=(*attempt.hints, hint))
+            return _attempt_view(session.attempt)
+
+    @api.patch("/attempt/work")
+    def save_work(command: NotebookRequest, request: Request):
+        with store.session(request.cookies.get(COOKIE)) as session:
+            attempt = _active(session, command)
+            known = {source.value for source in attempt.discovered} | {
+                statement_id(index) for index in range(len(attempt.statements))
+            }
+            if not set(command.links) <= known:
+                raise HTTPException(
+                    422, "A linked source is unavailable in this investigation."
+                )
+            note = Note(
+                command.note_id,
+                command.note_kind,
+                command.text,
+                tuple(dict.fromkeys(command.links)),
+            )
+            existing = next(
+                (item for item in attempt.notes if item.id == note.id), None
+            )
+            if existing == note:
+                return _attempt_view(attempt)
+            if command.revision != attempt.notebook_revision:
+                raise HTTPException(
+                    409,
+                    "The notebook changed in another view. Review your note and save again.",
+                )
+            if existing is None and len(attempt.notes) >= 100:
+                raise HTTPException(422, "The notebook has room for 100 notes.")
+            notes = (
+                (*attempt.notes, note)
+                if existing is None
+                else tuple(
+                    note if item.id == note.id else item for item in attempt.notes
+                )
+            )
+            session.attempt = replace(
+                attempt, notes=notes, notebook_revision=attempt.notebook_revision + 1
+            )
             return _attempt_view(session.attempt)
 
     @api.post("/attempt/inspections")

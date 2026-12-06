@@ -1,5 +1,6 @@
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from typing import Literal
 from uuid import UUID, uuid4
 
 from .accusation_draft import AccusationDraft
@@ -155,6 +156,21 @@ class Statement:
     question: str | None = None
 
 
+type NoteKind = Literal["note", "theory", "question", "annotation"]
+
+
+def statement_id(index: int) -> str:
+    return f"statement-{index}"
+
+
+@dataclass(frozen=True, slots=True)
+class Note:
+    id: UUID
+    kind: NoteKind
+    text: str
+    links: tuple[str, ...]
+
+
 @dataclass(frozen=True, slots=True)
 class Attempt:
     id: UUID
@@ -166,6 +182,8 @@ class Attempt:
     mara_revised: bool = False
     accepted_proof: AccusationDraft | None = None
     hints: tuple[Hint, ...] = ()
+    notes: tuple[Note, ...] = ()
+    notebook_revision: int = 0
 
 
 def start_attempt() -> Attempt:

@@ -15,7 +15,7 @@ export type Witness = {
   name: string;
   role: string;
   topics: Topic[];
-  statements: { text: string; question: string | null }[];
+  statements: { id: string; text: string; question: string | null }[];
 };
 
 export type TimelineEntry = {
@@ -28,6 +28,9 @@ export type TimelineEntry = {
   evidence: string | null;
 };
 
+export type NoteKind = "note" | "theory" | "question" | "annotation";
+export type Note = { id: string; kind: NoteKind; text: string; links: string[] };
+
 export type Attempt = {
   id: string;
   case_version: number;
@@ -35,6 +38,8 @@ export type Attempt = {
   hints: { level: number; text: string }[];
   can_request_hint: boolean;
   timeline: TimelineEntry[];
+  notes: Note[];
+  notebook_revision: number;
   leads: Lead[];
   evidence: EvidenceRef[];
   witnesses: Witness[];
@@ -79,6 +84,12 @@ export function send<T>(path: string, body?: object): Promise<T> {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: body ? JSON.stringify(body) : undefined,
+  });
+}
+
+export function patchWork<T>(body: object): Promise<T> {
+  return request("/attempt/work", {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   });
 }
 
