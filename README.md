@@ -45,6 +45,20 @@ psql --set=ON_ERROR_STOP=1 --file=backend/migrations/003_private_game_tables.sql
 
 Configure `psql` to connect to the same database as the app. On an existing database, apply each pending migration in order. Connect the app with the backend-only role that owns the game tables. The private table migration enables row-level security and removes table grants for `PUBLIC` and any Supabase API roles present. Groq capacity is shared across app instances when PostgreSQL is configured. Use a separate test database for integration checks. Set `ALIBIS_TEST_DATABASE_URL` to its connection string, then run `pytest` through uv as below. The tests apply the migration in temporary schemas and exercise resume across fresh app instances.
 
+### Save restore rehearsal
+
+Prepare a partly played case and a solved case with a saved editor result in separate browser profiles. Configure PostgreSQL service entries `alibis-source` and `alibis-restore` for the source and an empty, isolated restore database. Use the role that will own the restored tables. Keep the restore database private while applying grants and reapplying any recorded deletions and credential revocations.
+
+```sh
+pg_dump --dbname=service=alibis-source --strict-names --format=custom --file=alibis.dump \
+  --table=public.case_release --table=public.browser_session \
+  --table=public.case_attempt --table=public.provider_dispatch
+pg_restore --dbname=service=alibis-restore --single-transaction --no-owner --no-privileges alibis.dump
+psql --dbname=service=alibis-restore --set=ON_ERROR_STOP=1 --file=backend/migrations/003_private_game_tables.sql
+```
+
+Restart the test app at the same origin using the restored database and reopen both browser profiles. Check the pinned case release, partial draft, accepted proof, saved editor result, and isolation between profiles. Record the export timestamp, checksum, case and migration versions, and elapsed recovery time. Run exports outside the checkout and encrypt playtest backups before storing them. [Backup and restore policy](ARCHITECTURE.md#supabase-free-backup-and-restore)
+
 ## Service readiness
 
 `/health/live` checks whether the web process responds. `/health/ready` checks that the frontend assets were built and, when PostgreSQL is configured, that the database has the private table migration and can serve the pinned case release. For an HTTPS deployment, set `ALIBIS_PUBLIC_ORIGIN` to the browser-facing origin. The service requires PostgreSQL in this mode and checks the incoming Host and mutation Origin against that configuration. Hosted proof checks and editor runs use two solver processes, with up to eight queued requests and a five-second budget that includes queue time.
