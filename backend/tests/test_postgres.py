@@ -8,10 +8,12 @@ from httpx2 import Cookies
 from psycopg import connect, sql
 from psycopg.conninfo import make_conninfo
 
+from archive_of_small_alibis.postgres import PostgresStore
 from archive_of_small_alibis.preview import COOKIE, create_preview_app
+from archive_of_small_alibis.sessions import ProviderLimits
 
 ORIGIN = "https://testserver"
-SQL = Path(__file__).resolve().parents[1] / "migrations" / "001_browser_saves.sql"
+MIGRATIONS = Path(__file__).resolve().parents[1] / "migrations"
 
 
 @pytest.fixture
@@ -25,7 +27,8 @@ def database_url():
         try:
             isolated = make_conninfo(dsn, options=f"-csearch_path={schema}")
             with connect(isolated, autocommit=True) as setup:
-                setup.execute(SQL.read_text(encoding="utf-8"))
+                for migration in sorted(MIGRATIONS.glob("*.sql")):
+                    setup.execute(migration.read_text(encoding="utf-8"))
             yield isolated
         finally:
             db.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
@@ -262,3 +265,34 @@ def test_public_origin_and_readiness_check_the_pinned_release(database_url, tmp_
             db.execute("UPDATE case_release SET definition = '{}'::jsonb")
         assert client.get("/health/ready").status_code == 503
         assert client.get("/health/live").status_code == 200
+
+
+def test_postgres_dispatch_limits_are_shared_and_leases_expire(database_url):
+    first = PostgresStore(database_url)
+    second = PostgresStore(database_url)
+    token_a = first.issue(None)
+    token_b = second.issue(None)
+
+    def reserve(store, token):
+        with store.session(token) as session:
+            return ProviderLimits().reserve(session)
+
+    active_a = reserve(first, token_a)
+    active_b = reserve(second, token_b)
+    assert active_a is not None and active_b is not None
+    assert reserve(second, token_b) is None
+    first.finish_dispatch(active_a)
+    third = reserve(second, token_b)
+    assert third is not None
+    with connect(database_url) as db:
+        db.execute(
+            "UPDATE provider_dispatch SET lease_until = now() - interval '1 second' WHERE id = %s",
+            (active_b,),
+        )
+    fourth = reserve(first, token_a)
+    assert fourth is not None
+    first.finish_dispatch(fourth)
+    fifth = reserve(first, token_a)
+    assert fifth is not None
+    second.finish_dispatch(third)
+    assert reserve(PostgresStore(database_url), token_b) is None

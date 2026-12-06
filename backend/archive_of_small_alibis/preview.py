@@ -354,6 +354,13 @@ def create_preview_app(
     app.state.public_origin = public_origin
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
     provider_limits = ProviderLimits()
+
+    def finish_dispatch(reservation: UUID) -> None:
+        if isinstance(store, PostgresStore):
+            store.finish_dispatch(reservation)
+        else:
+            provider_limits.finish()
+
     api = APIRouter(prefix="/api", dependencies=[Depends(_require_origin)])
 
     @app.exception_handler(DatabaseError)
@@ -544,7 +551,7 @@ def create_preview_app(
             except Unavailable as error:
                 raise HTTPException(404, str(error)) from None
 
-        reserved = False
+        reservation = None
         try:
             with store.session(token) as session:
                 snapshot = _active(session, command)
@@ -565,16 +572,18 @@ def create_preview_app(
                         "status": "accepted",
                         "attempt": _attempt_view(session.attempt),
                     }
-                reserved = witness_renderer is not None and provider_limits.reserve(
-                    session
+                reservation = (
+                    provider_limits.reserve(session)
+                    if witness_renderer is not None
+                    else None
                 )
-                if not reserved:
+                if reservation is None:
                     return {"status": "fallback"}
             assert witness_renderer is not None
             text = render_turn(turn, witness_renderer)
         finally:
-            if reserved:
-                provider_limits.finish()
+            if reservation is not None:
+                finish_dispatch(reservation)
         with store.session(token) as session:
             current = _active(session, command)
             if _turn_replayed(current, witness, command):
@@ -638,22 +647,24 @@ def create_preview_app(
         token = request.cookies.get(COOKIE)
         if not command.prose.strip():
             raise HTTPException(422, "Enter the accusation you want to translate.")
-        reserved = False
+        reservation = None
         try:
             with store.session(token) as session:
                 attempt = _active(session, command)
                 if attempt.accepted_proof is not None:
                     raise HTTPException(409, "This case is already solved.")
-                reserved = translator is not None and provider_limits.reserve(session)
-                if not reserved:
+                reservation = (
+                    provider_limits.reserve(session) if translator is not None else None
+                )
+                if reservation is None:
                     return Translation(TranslationStatus.UNAVAILABLE)
             assert translator is not None
             outcome = translate_accusation(
                 command.prose, attempt.discovered, translator
             )
         finally:
-            if reserved:
-                provider_limits.finish()
+            if reservation is not None:
+                finish_dispatch(reservation)
         with store.session(token) as session:
             if _active(session, command).accepted_proof is not None:
                 raise HTTPException(409, "This case is already solved.")

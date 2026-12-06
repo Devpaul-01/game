@@ -1,10 +1,11 @@
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from hashlib import sha256
 from secrets import token_urlsafe
 from threading import RLock
 from time import time
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 
@@ -20,6 +21,7 @@ class Session:
     experiment: Experiment | None = None
     retired_attempts: list[Attempt] = field(default_factory=list)
     translation_dispatches: list[float] = field(default_factory=list)
+    reserve_dispatch: Callable[[], UUID | None] | None = field(default=None, repr=False)
 
 
 class PreviewStore:
@@ -52,26 +54,36 @@ class ProviderLimits:
         self._dispatches: list[float] = []
         self._running = 0
 
-    def reserve(self, session: Session) -> bool:
+    def reserve(self, session: Session) -> UUID | None:
+        now = time()
+        session.translation_dispatches[:] = [
+            sent for sent in session.translation_dispatches if now - sent < 86_400
+        ]
+        if len(session.translation_dispatches) >= 24:
+            return None
+        reservation = (
+            session.reserve_dispatch()
+            if session.reserve_dispatch
+            else self._reserve_local(now)
+        )
+        if reservation is not None:
+            session.translation_dispatches.append(now)
+        return reservation
+
+    def _reserve_local(self, now: float) -> UUID | None:
         with self._lock:
-            now = time()
-            session.translation_dispatches[:] = [
-                sent for sent in session.translation_dispatches if now - sent < 86_400
-            ]
             self._dispatches[:] = [
                 sent for sent in self._dispatches if now - sent < 86_400
             ]
             if (
-                len(session.translation_dispatches) >= 24
-                or len(self._dispatches) >= 120
+                len(self._dispatches) >= 120
                 or sum(now - sent < 60 for sent in self._dispatches) >= 5
                 or self._running >= 2
             ):
-                return False
-            session.translation_dispatches.append(now)
+                return None
             self._dispatches.append(now)
             self._running += 1
-            return True
+            return uuid4()
 
     def finish(self) -> None:
         with self._lock:

@@ -4,6 +4,7 @@ from dataclasses import replace
 from hashlib import sha256
 from json import dumps
 from secrets import token_urlsafe
+from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from psycopg import Error, connect
@@ -52,9 +53,47 @@ class PostgresStore:
     def ready(self) -> bool:
         try:
             with self._connect() as db:
-                return self._release_matches(db)
+                schema = db.execute(
+                    "SELECT to_regclass('provider_dispatch') IS NOT NULL AS migrated"
+                ).fetchone()
+                return bool(schema and schema["migrated"] and self._release_matches(db))
         except Error:
             return False
+
+    @staticmethod
+    def _reserve_dispatch(db) -> UUID | None:
+        # Every app instance uses the same allowance. This lock lasts only for
+        # the transaction that records the reservation and the caller's usage.
+        db.execute("SELECT pg_advisory_xact_lock(1228131393, 1)")
+        db.execute(
+            "DELETE FROM provider_dispatch WHERE dispatched_at <= now() - interval '24 hours'"
+        )
+        usage = db.execute("""
+            SELECT count(*) AS daily,
+                   count(*) FILTER (WHERE dispatched_at > now() - interval '1 minute') AS minute,
+                   count(*) FILTER (WHERE lease_until > now()) AS running
+            FROM provider_dispatch
+        """).fetchone()
+        assert usage is not None
+        if usage["daily"] >= 120 or usage["minute"] >= 5 or usage["running"] >= 2:
+            return None
+        reservation = uuid4()
+        db.execute(
+            "INSERT INTO provider_dispatch (id, lease_until) VALUES (%s, now() + interval '15 seconds')",
+            (reservation,),
+        )
+        return reservation
+
+    def finish_dispatch(self, reservation: UUID) -> None:
+        try:
+            with self._connect() as db:
+                db.execute(
+                    "UPDATE provider_dispatch SET lease_until = NULL WHERE id = %s",
+                    (reservation,),
+                )
+        except Error:
+            # An unavailable database leaves a short lease that expires by itself.
+            return
 
     def issue(self, token: str | None) -> str:
         with self._connect() as db:
@@ -121,6 +160,7 @@ class PostgresStore:
                 attempt=original,
                 experiment=experiment,
                 translation_dispatches=owner["translation_dispatches"],
+                reserve_dispatch=lambda: self._reserve_dispatch(db),
             )
             yield session
             current = session.attempt

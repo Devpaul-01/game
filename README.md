@@ -35,13 +35,14 @@ Open <http://127.0.0.1:8000/>. The same server answers <http://127.0.0.1:8000/he
 
 ## PostgreSQL saves
 
-The preview uses in-memory saves by default. To test durable saves, apply the first migration to an empty PostgreSQL database, set `ALIBIS_DATABASE_URL` to its connection string, and start the preview. The app pins the case release on startup. It persists discoveries, accepted replies, received hints, notebook entries, accusation drafts and verdicts, and editor state. Confirmed restart starts a new attempt and retains the previous attempt separately.
+The preview uses in-memory saves by default. To test durable saves, apply the migrations in order to an empty PostgreSQL database, set `ALIBIS_DATABASE_URL` to its connection string, and start the preview. The app pins the case release on startup. It persists discoveries, accepted replies, received hints, notebook entries, accusation drafts and verdicts, and editor state. Confirmed restart starts a new attempt and retains the previous attempt separately.
 
 ```sh
 psql --set=ON_ERROR_STOP=1 --file=backend/migrations/001_browser_saves.sql
+psql --set=ON_ERROR_STOP=1 --file=backend/migrations/002_provider_dispatches.sql
 ```
 
-Configure `psql` to connect to the same database as the app. Use a separate test database for integration checks. Set `ALIBIS_TEST_DATABASE_URL` to its connection string, then run `pytest` through uv as below. The tests apply the migration in temporary schemas and exercise resume across fresh app instances.
+Configure `psql` to connect to the same database as the app. If the browser saves migration is already applied, apply only the provider dispatch migration. Groq capacity is shared across app instances when PostgreSQL is configured. Use a separate test database for integration checks. Set `ALIBIS_TEST_DATABASE_URL` to its connection string, then run `pytest` through uv as below. The tests apply the migration in temporary schemas and exercise resume across fresh app instances.
 
 ## Service readiness
 
