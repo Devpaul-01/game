@@ -1,5 +1,6 @@
 """Same-origin workflow preview with optional PostgreSQL saves."""
 
+from contextlib import asynccontextmanager
 from dataclasses import asdict, replace
 from os import getenv
 from typing import Annotated, Literal
@@ -72,6 +73,7 @@ from .mystery.cases.empty_case.witness_dialogue import (
 )
 from .postgres import PostgresStore
 from .sessions import SESSION_AGE, PreviewStore, ProviderLimits, Session
+from .solver_workers import SolverWorkers
 
 COOKIE = "__Host-small-alibis"
 
@@ -347,9 +349,20 @@ def create_preview_app(
             public_origin += f":{port}"
         hosts = [origin.hostname]
     store = PostgresStore(database_url) if database_url else PreviewStore()
+
+    @asynccontextmanager
+    async def lifespan(app):
+        workers = SolverWorkers()
+        app.state.solver_workers = workers
+        try:
+            yield
+        finally:
+            workers.close()
+
     app = create_app(
         frontend_dist,
         check_store=store.ready if isinstance(store, PostgresStore) else None,
+        lifespan=lifespan if public_origin else None,
     )
     app.state.public_origin = public_origin
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
@@ -621,7 +634,16 @@ def create_preview_app(
             if snapshot.accepted_proof is not None:
                 raise HTTPException(409, "This case is already solved.")
         try:
-            verdict = submit_accusation(command.draft, snapshot.discovered)
+            workers = getattr(request.app.state, "solver_workers", None)
+            verdict = (
+                workers.execute(submit_accusation, command.draft, snapshot.discovered)
+                if workers
+                else submit_accusation(command.draft, snapshot.discovered)
+            )
+            if verdict is None:
+                verdict = submit_accusation(
+                    command.draft, snapshot.discovered, timeout_ms=0
+                )
         except ValueError as error:
             raise HTTPException(422, str(error)) from None
         with store.session(token) as session:
@@ -722,7 +744,14 @@ def create_preview_app(
                 raise HTTPException(409, "An experiment is already running.")
             session.experiment, analysis_request = editor.begin_run(experiment)
         try:
-            result = run_analysis(analysis_request)
+            workers = getattr(request.app.state, "solver_workers", None)
+            result = (
+                workers.execute(run_analysis, analysis_request)
+                if workers
+                else run_analysis(analysis_request)
+            )
+            if result is None:
+                result = run_analysis(analysis_request, timeout_ms=0)
         except Exception:
             with store.session(token) as session:
                 experiment = _experiment(session, command.experiment_id)

@@ -142,3 +142,40 @@ def test_restart_requires_confirmation_and_rejects_commands_for_retired_attempts
             == 409
         )
         assert client.post("/api/attempt/start").json() == fresh
+
+
+def test_solver_overload_still_validates_accusation_claims() -> None:
+    class BusyWorkers:
+        def execute(self, *_):
+            return None
+
+    app = create_preview_app()
+    app.state.solver_workers = BusyWorkers()
+    with TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN}) as client:
+        assert client.post("/api/session").status_code == 204
+        attempt = client.post("/api/attempt/start").json()
+        path = "/api/attempt/accusations"
+        command = {"attempt_id": attempt["id"], "case_version": attempt["case_version"]}
+
+        def submit(time, sources):
+            return client.post(
+                path,
+                json={
+                    **command,
+                    "draft": {
+                        "suspect": "elias",
+                        "claims": [
+                            {
+                                "kind": "public_door_opening",
+                                "time": time,
+                                "sources": sources,
+                            }
+                        ],
+                    },
+                },
+            )
+
+        assert submit("7:00", ["E01"]).status_code == 422
+        assert submit("6:12", ["E02"]).json()["gap"] == "unavailable_citations"
+        assert submit("6:12", ["E01"]).json()["status"] == "inconclusive"
+        assert client.get("/api/attempt/proof").status_code == 404

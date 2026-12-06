@@ -6,6 +6,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from starlette.types import Lifespan
 
 FRONTEND_DIST = Path(__file__).resolve().parents[2] / "frontend" / "dist"
 
@@ -18,12 +19,14 @@ def create_app(
     frontend_dist: Path = FRONTEND_DIST,
     *,
     check_store: Callable[[], bool] | None = None,
+    lifespan: Lifespan | None = None,
 ) -> FastAPI:
     app = FastAPI(
         title="Archive of Small Alibis",
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
+        lifespan=lifespan,
     )
     index = frontend_dist / "index.html"
     assets = frontend_dist / "assets"
