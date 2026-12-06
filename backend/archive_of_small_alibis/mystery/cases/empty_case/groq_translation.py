@@ -1,13 +1,9 @@
 import json
 from dataclasses import asdict
-from http.client import HTTPException, HTTPSConnection
 from typing import Any
 
+from ....groq import GroqUnavailable, completion
 from .translation import ProviderUnavailable, TranslationRequest
-
-GROQ_HOST = "api.groq.com"
-GROQ_PATH = "/openai/v1/chat/completions"
-MAX_ENVELOPE_BYTES = 64_000
 
 
 def _structured_schema(node: Any) -> Any:
@@ -58,39 +54,9 @@ class GroqTranslationProvider:
                 },
             },
         }
-        connection = HTTPSConnection(GROQ_HOST, timeout=timeout_ms / 1_000)
         try:
-            connection.request(
-                "POST",
-                GROQ_PATH,
-                body=json.dumps(payload).encode(),
-                headers={
-                    "Authorization": f"Bearer {self._api_key}",
-                    "Content-Type": "application/json",
-                },
-            )
-            with connection.getresponse() as response:
-                if response.status in (408, 504):
-                    raise TimeoutError("Accusation translation timed out.")
-                if response.status != 200:
-                    raise ProviderUnavailable("Accusation translation is unavailable.")
-                raw = response.read(MAX_ENVELOPE_BYTES + 1)
-        except TimeoutError:
-            raise TimeoutError("Accusation translation timed out.") from None
-        except OSError, HTTPException:
+            return completion(self._api_key, payload, timeout_ms=timeout_ms)
+        except GroqUnavailable as error:
             raise ProviderUnavailable(
                 "Accusation translation is unavailable."
-            ) from None
-        finally:
-            connection.close()
-
-        if len(raw) > MAX_ENVELOPE_BYTES:
-            return ""
-        try:
-            choices = json.loads(raw)["choices"]
-            if len(choices) != 1 or choices[0]["finish_reason"] != "stop":
-                return ""
-            message = choices[0]["message"]["content"]
-        except ValueError, TypeError, KeyError, IndexError:
-            return ""
-        return message if isinstance(message, str) else ""
+            ) from error

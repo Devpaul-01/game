@@ -46,11 +46,11 @@ class PreviewStore:
             yield session
 
 
-class TranslationLimits:
+class ProviderLimits:
     def __init__(self) -> None:
         self._lock = RLock()
-        self._translation_dispatches: list[float] = []
-        self._translations_running = 0
+        self._dispatches: list[float] = []
+        self._running = 0
 
     def reserve(self, session: Session) -> bool:
         with self._lock:
@@ -58,21 +58,21 @@ class TranslationLimits:
             session.translation_dispatches[:] = [
                 sent for sent in session.translation_dispatches if now - sent < 86_400
             ]
-            self._translation_dispatches[:] = [
-                sent for sent in self._translation_dispatches if now - sent < 86_400
+            self._dispatches[:] = [
+                sent for sent in self._dispatches if now - sent < 86_400
             ]
             if (
                 len(session.translation_dispatches) >= 24
-                or len(self._translation_dispatches) >= 120
-                or sum(now - sent < 60 for sent in self._translation_dispatches) >= 5
-                or self._translations_running >= 2
+                or len(self._dispatches) >= 120
+                or sum(now - sent < 60 for sent in self._dispatches) >= 5
+                or self._running >= 2
             ):
                 return False
             session.translation_dispatches.append(now)
-            self._translation_dispatches.append(now)
-            self._translations_running += 1
+            self._dispatches.append(now)
+            self._running += 1
             return True
 
     def finish(self) -> None:
         with self._lock:
-            self._translations_running -= 1
+            self._running -= 1

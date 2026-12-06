@@ -77,6 +77,11 @@ def timeline(attempt: Attempt) -> tuple[TimelineEntry, ...]:
             statement.text,
         )
         for index, statement in enumerate(attempt.statements)
-        if (time := CLAIM_TIMES.get((statement.witness, statement.text))) is not None
+        if (
+            time := CLAIM_TIMES.get(
+                (statement.witness, statement.basis or statement.text)
+            )
+        )
+        is not None
     )
     return (*records, *claims)

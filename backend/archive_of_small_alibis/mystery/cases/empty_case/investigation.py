@@ -154,6 +154,11 @@ class Statement:
     witness: Witness
     text: str
     question: str | None = None
+    mode: Literal["live", "prepared"] = "prepared"
+    basis: str | None = None
+    operation_id: UUID | None = None
+    presented: Evidence | None = None
+    player_question: str | None = None
 
 
 type NoteKind = Literal["note", "theory", "question", "annotation"]

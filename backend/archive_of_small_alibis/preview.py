@@ -30,6 +30,7 @@ from .mystery.cases.empty_case.accusation_draft import (
 )
 from .mystery.cases.empty_case.evidence_cards import EVIDENCE_CARDS
 from .mystery.cases.empty_case.groq_translation import GroqTranslationProvider
+from .mystery.cases.empty_case.groq_witness import GroqWitnessRenderer
 from .mystery.cases.empty_case.hints import next_hint
 from .mystery.cases.empty_case.investigation import (
     CASE_TITLE,
@@ -61,8 +62,15 @@ from .mystery.cases.empty_case.translation import (
     TranslationStatus,
     translate_accusation,
 )
+from .mystery.cases.empty_case.witness_dialogue import (
+    MAX_QUESTION,
+    WitnessRenderer,
+    accept_turn,
+    prepare_turn,
+    render_turn,
+)
 from .postgres import PostgresStore
-from .sessions import SESSION_AGE, PreviewStore, Session, TranslationLimits
+from .sessions import SESSION_AGE, PreviewStore, ProviderLimits, Session
 
 COOKIE = "__Host-small-alibis"
 
@@ -117,6 +125,24 @@ class InterviewRequest(AttemptRequest):
     def exactly_one_input(self):
         if (self.topic is None) == (self.evidence is None):
             raise ValueError("Choose one prepared question or one piece of evidence.")
+        return self
+
+
+class LiveInterviewRequest(AttemptRequest):
+    operation_id: UUID
+    mode: Literal["live", "prepared"]
+    question: Annotated[
+        str, StringConstraints(strip_whitespace=True, max_length=MAX_QUESTION)
+    ]
+    evidence: Evidence | None = None
+    consent: bool = False
+
+    @model_validator(mode="after")
+    def valid_turn(self):
+        if not self.question and self.evidence is None:
+            raise ValueError("Enter a question or choose evidence to present.")
+        if self.mode == "live" and not self.consent:
+            raise ValueError("Confirm the live interview notice before sending.")
         return self
 
 
@@ -192,6 +218,29 @@ def _active(session: Session, command: AttemptRequest | None = None) -> Attempt:
     return attempt
 
 
+def _turn_replayed(
+    attempt: Attempt, witness: Witness, command: LiveInterviewRequest
+) -> bool:
+    for statement in attempt.statements:
+        if statement.operation_id == command.operation_id:
+            if (
+                statement.witness,
+                statement.mode,
+                statement.player_question,
+                statement.presented,
+            ) != (
+                witness,
+                command.mode,
+                command.question,
+                command.evidence,
+            ):
+                raise HTTPException(
+                    409, "This turn ID already belongs to another question."
+                )
+            return True
+    return False
+
+
 def _verdict_view(verdict: Verdict) -> dict:
     return {
         "status": verdict.status,
@@ -254,6 +303,7 @@ def _attempt_view(attempt: Attempt) -> dict:
                         "id": statement_id(index),
                         "text": statement.text,
                         "question": statement.question,
+                        "mode": statement.mode,
                     }
                     for index, statement in enumerate(attempt.statements)
                     if statement.witness is witness
@@ -269,6 +319,7 @@ def create_preview_app(
     frontend_dist=FRONTEND_DIST,
     *,
     translator: TranslationProvider | None = None,
+    witness_renderer: WitnessRenderer | None = None,
     database_url: str | None = None,
 ):
     app = create_app(frontend_dist)
@@ -276,7 +327,7 @@ def create_preview_app(
         TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
     )
     store = PostgresStore(database_url) if database_url else PreviewStore()
-    translation_limits = TranslationLimits()
+    provider_limits = ProviderLimits()
     api = APIRouter(prefix="/api", dependencies=[Depends(_require_origin)])
 
     @app.exception_handler(DatabaseError)
@@ -455,6 +506,76 @@ def create_preview_app(
                 raise HTTPException(404, str(error)) from None
             return _attempt_view(session.attempt)
 
+    @api.post("/attempt/interviews/{witness}/live")
+    def live_turn(witness: Witness, command: LiveInterviewRequest, request: Request):
+        token = request.cookies.get(COOKIE)
+
+        def prepare(attempt: Attempt):
+            try:
+                return prepare_turn(
+                    attempt, witness, command.question, command.evidence
+                )
+            except Unavailable as error:
+                raise HTTPException(404, str(error)) from None
+
+        reserved = False
+        try:
+            with store.session(token) as session:
+                snapshot = _active(session, command)
+                if _turn_replayed(snapshot, witness, command):
+                    return {"status": "accepted", "attempt": _attempt_view(snapshot)}
+                turn = prepare(snapshot)
+                if turn is None:
+                    return {"status": "clarify"}
+                if command.mode == "prepared":
+                    session.attempt = accept_turn(
+                        turn,
+                        turn.render.meaning,
+                        mode="prepared",
+                        operation_id=command.operation_id,
+                        evidence=command.evidence,
+                    )
+                    return {
+                        "status": "accepted",
+                        "attempt": _attempt_view(session.attempt),
+                    }
+                reserved = witness_renderer is not None and provider_limits.reserve(
+                    session
+                )
+                if not reserved:
+                    return {"status": "fallback"}
+            assert witness_renderer is not None
+            text = render_turn(turn, witness_renderer)
+        finally:
+            if reserved:
+                provider_limits.finish()
+        with store.session(token) as session:
+            current = _active(session, command)
+            if _turn_replayed(current, witness, command):
+                return {"status": "accepted", "attempt": _attempt_view(current)}
+            if text is None:
+                return {"status": "fallback"}
+            before = tuple(
+                item for item in snapshot.statements if item.witness is witness
+            )
+            latest = tuple(
+                item for item in current.statements if item.witness is witness
+            )
+            if before != latest:
+                raise HTTPException(
+                    409, "This interview changed. Send the question again."
+                )
+            authorized = prepare(current)
+            assert authorized is not None
+            session.attempt = accept_turn(
+                authorized,
+                text,
+                mode="live",
+                operation_id=command.operation_id,
+                evidence=command.evidence,
+            )
+            return {"status": "accepted", "attempt": _attempt_view(session.attempt)}
+
     @api.post("/attempt/accusations")
     def accuse(command: AccusationRequest, request: Request):
         token = request.cookies.get(COOKIE)
@@ -497,9 +618,7 @@ def create_preview_app(
                 attempt = _active(session, command)
                 if attempt.accepted_proof is not None:
                     raise HTTPException(409, "This case is already solved.")
-                reserved = translator is not None and translation_limits.reserve(
-                    session
-                )
+                reserved = translator is not None and provider_limits.reserve(session)
                 if not reserved:
                     return Translation(TranslationStatus.UNAVAILABLE)
             assert translator is not None
@@ -508,7 +627,7 @@ def create_preview_app(
             )
         finally:
             if reserved:
-                translation_limits.finish()
+                provider_limits.finish()
         with store.session(token) as session:
             if _active(session, command).accepted_proof is not None:
                 raise HTTPException(409, "This case is already solved.")
@@ -626,4 +745,5 @@ groq_api_key = getenv("GROQ_API_KEY", "").strip()
 app = create_preview_app(
     translator=GroqTranslationProvider(groq_api_key) if groq_api_key else None,
     database_url=getenv("ALIBIS_DATABASE_URL"),
+    witness_renderer=GroqWitnessRenderer(groq_api_key) if groq_api_key else None,
 )

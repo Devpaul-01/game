@@ -3,14 +3,21 @@ import json
 
 import pytest
 
-from archive_of_small_alibis.mystery.cases.empty_case import groq_translation
+from archive_of_small_alibis import groq
 from archive_of_small_alibis.mystery.cases.empty_case.groq_translation import (
     GroqTranslationProvider,
+)
+from archive_of_small_alibis.mystery.cases.empty_case.groq_witness import (
+    GroqWitnessRenderer,
 )
 from archive_of_small_alibis.mystery.cases.empty_case.release import Evidence
 from archive_of_small_alibis.mystery.cases.empty_case.translation import (
     TranslationStatus,
     translate_accusation,
+)
+from archive_of_small_alibis.mystery.cases.empty_case.witness_dialogue import (
+    RenderingUnavailable,
+    RenderRequest,
 )
 
 
@@ -36,7 +43,7 @@ def stub_response(monkeypatch: pytest.MonkeyPatch, status: int, envelope: dict) 
         def close(self):
             recorded["closed"] = True
 
-    monkeypatch.setattr(groq_translation, "HTTPSConnection", Connection)
+    monkeypatch.setattr(groq, "HTTPSConnection", Connection)
     return recorded
 
 
@@ -110,3 +117,36 @@ def test_provider_failure_or_truncation_supplies_no_draft(
         "I accuse Elias.", frozenset(), GroqTranslationProvider("test-key")
     )
     assert result.status is expected and result.draft is None
+
+
+def test_witness_request_has_only_allowed_variant_ids_and_bounded_output(monkeypatch):
+    recorded = stub_response(
+        monkeypatch,
+        200,
+        {
+            "choices": [
+                {
+                    "finish_reason": "stop",
+                    "message": {"content": '{"variant_id":"original"}'},
+                }
+            ]
+        },
+    )
+    request = RenderRequest(
+        "Where were you?",
+        None,
+        "I was at the desk.",
+        {"original": "I was at the desk."},
+    )
+    provider = GroqWitnessRenderer("test-key")
+    assert provider.generate(request, timeout_ms=5000) == '{"variant_id":"original"}'
+    payload = recorded["payload"]
+    schema = payload["response_format"]["json_schema"]
+    assert payload["max_completion_tokens"] == 256 and schema["strict"]
+    assert schema["schema"]["properties"]["variant_id"]["enum"] == ["original"]
+    assert not schema["schema"]["additionalProperties"]
+    with pytest.raises(RenderingUnavailable):
+        provider.generate(
+            RenderRequest("x" * 1000, None, request.meaning, request.options),
+            timeout_ms=5000,
+        )
