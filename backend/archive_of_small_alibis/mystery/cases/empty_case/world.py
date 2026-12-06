@@ -387,3 +387,11 @@ class EmptyCaseSolver:
             incident_photographer=optional_person(self.incident_photographer),
             drawer_tick=None if drawer_tick == NO_TIME else drawer_tick,
         )
+
+
+def warm_solver() -> None:
+    result = EmptyCaseSolver().search(
+        frozenset({Evidence.PUBLIC_DOOR_LOG}), timeout_ms=10_000
+    )
+    if result.status is not Status.SAT:
+        raise RuntimeError("The solver worker could not verify the opening evidence.")

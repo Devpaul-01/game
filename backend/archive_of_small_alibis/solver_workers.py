@@ -12,8 +12,9 @@ def _run[T](operation: Callable[..., T], args: tuple, deadline: float) -> T:
     return operation(*args, timeout_ms=max(0, int((deadline - monotonic()) * 1_000)))
 
 
-def _load_operations(*operations: Callable) -> None:
-    """Unpickling the operations imports their solver dependencies in the worker."""
+def _prepare_worker(initialize: Callable[[], None], *operations: Callable) -> None:
+    """Import the operations and exercise the solver before serving work."""
+    initialize()
 
 
 class SolverWorkers:
@@ -34,10 +35,12 @@ class SolverWorkers:
             max_workers=self._workers, mp_context=get_context("spawn")
         )
 
-    def warm_up(self, *operations: Callable, timeout: float = 30) -> None:
+    def warm_up(
+        self, initialize: Callable[[], None], *operations: Callable, timeout: float = 30
+    ) -> None:
         deadline = monotonic() + timeout
         pending = [
-            self._executor.submit(_load_operations, *operations)
+            self._executor.submit(_prepare_worker, initialize, *operations)
             for _ in range(self._workers)
         ]
         for future in pending:

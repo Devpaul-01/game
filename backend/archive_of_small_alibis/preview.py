@@ -74,6 +74,7 @@ from .mystery.cases.empty_case.witness_dialogue import (
     prepare_turn,
     render_turn,
 )
+from .mystery.cases.empty_case.world import warm_solver
 from .operations import record_operation
 from .postgres import PostgresStore
 from .sessions import SESSION_AGE, PreviewStore, ProviderLimits, Session
@@ -361,7 +362,9 @@ def create_preview_app(
     async def lifespan(app):
         workers = SolverWorkers()
         try:
-            await to_thread(workers.warm_up, submit_accusation, run_analysis)
+            await to_thread(
+                workers.warm_up, warm_solver, submit_accusation, run_analysis
+            )
             app.state.solver_workers = workers
             yield
         finally:
