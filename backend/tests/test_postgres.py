@@ -245,6 +245,11 @@ def test_public_origin_and_readiness_check_the_pinned_release(database_url, tmp_
     )
     with TestClient(app, base_url="http://playtest.example") as client:
         assert client.get("/health/ready").json() == {"status": "ok"}
+        probe_headers = {"Host": "healthcheck.railway.app"}
+        assert client.get("/health/ready", headers=probe_headers).status_code == 200
+        assert client.get("/", headers=probe_headers).status_code == 400
+        assert client.get("/api/case", headers=probe_headers).status_code == 400
+        assert client.post("/health/ready", headers=probe_headers).status_code == 400
         assert (
             client.post(
                 "/api/session", headers={"Origin": "http://playtest.example"}
@@ -263,7 +268,7 @@ def test_public_origin_and_readiness_check_the_pinned_release(database_url, tmp_
         )
         with connect(database_url) as db:
             db.execute("UPDATE case_release SET definition = '{}'::jsonb")
-        assert client.get("/health/ready").status_code == 503
+        assert client.get("/health/ready", headers=probe_headers).status_code == 503
         assert client.get("/health/live").status_code == 200
 
 

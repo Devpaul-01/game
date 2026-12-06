@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from psycopg import Error as DatabaseError
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, PlainTextResponse
 
 from .editor.experiments import (
     Editor,
@@ -79,6 +79,7 @@ from .solver_workers import SolverWorkers
 logger = getLogger("uvicorn.error")
 
 COOKIE = "__Host-small-alibis"
+RAILWAY_PROBE_HOST = "healthcheck.railway.app"
 
 
 class AttemptRequest(BaseModel):
@@ -350,7 +351,7 @@ def create_preview_app(
         public_origin = f"https://{origin.hostname}"
         if port not in (None, 443):
             public_origin += f":{port}"
-        hosts = [origin.hostname]
+        hosts = [origin.hostname, RAILWAY_PROBE_HOST]
     store = PostgresStore(database_url) if database_url else PreviewStore()
 
     @asynccontextmanager
@@ -392,7 +393,16 @@ def create_preview_app(
         )
 
     @app.middleware("http")
-    async def protect_api_cache(request: Request, call_next):
+    async def protect_requests(request: Request, call_next):
+        if (
+            public_origin
+            and request.headers.get("host", "").partition(":")[0] == RAILWAY_PROBE_HOST
+            and (
+                request.method != "GET"
+                or request.url.path not in {"/health/live", "/health/ready"}
+            )
+        ):
+            return PlainTextResponse("Invalid host header", status_code=400)
         response = await call_next(request)
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
