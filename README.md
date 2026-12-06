@@ -63,6 +63,8 @@ Restart the test app at the same origin using the restored database and reopen b
 
 `/health/live` checks whether the web process responds. `/health/ready` checks that the frontend assets were built and, when PostgreSQL is configured, that the database has the private table migration and can serve the pinned case release. For an HTTPS deployment, set `ALIBIS_PUBLIC_ORIGIN` to the browser-facing origin. The service requires PostgreSQL in this mode and checks the incoming Host and mutation Origin against that configuration. Hosted proof checks and editor runs use two solver processes started before the app accepts requests, with up to eight queued requests and a five-second budget that includes queue time.
 
+Application logs include `operation`, `outcome`, and `elapsed_ms` for live rendering, translation, and solver work. Count those events to track outcomes and measure latency. `solver_worker` events report queue saturation and execution timeouts. Save conflicts log revision classifications, and PostgreSQL failures log only the exception class and SQLSTATE.
+
 ## Railway candidate build
 
 The Dockerfile builds the React bundle and installs only the locked Python runtime dependencies. It serves both from one process on Railway's `PORT`, or port 8000 locally. Build from the repository root with `docker build -t archive-of-small-alibis .`. Railway reads `railway.toml` and waits for `/health/ready` before switching traffic. The Railway probe hostname has access to the health routes.

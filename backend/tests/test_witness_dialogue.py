@@ -75,17 +75,20 @@ def test_live_turn_requires_consent_routes_paraphrases_and_saves_only_authored_t
 
 
 @pytest.mark.parametrize(
-    "reply",
+    ("reply", "status"),
     [
-        '{"variant_id":"invented"}',
-        '{"variant_id":"original","text":"Leaked"}',
-        TimeoutError(),
-        RenderingUnavailable(),
+        ('{"variant_id":"invented"}', "invalid_output"),
+        ('{"variant_id":"original","text":"Leaked"}', "invalid_output"),
+        (TimeoutError(), "timeout"),
+        (RenderingUnavailable(), "unavailable"),
     ],
 )
 def test_failure_preserves_disclosures_and_offers_an_explicit_prepared_equivalent(
     reply,
+    status,
+    caplog,
 ):
+    caplog.set_level("INFO", logger="uvicorn.error")
     renderer = Renderer(reply)
     client, command = opening(renderer)
     with client:
@@ -93,6 +96,8 @@ def test_failure_preserves_disclosures_and_offers_an_explicit_prepared_equivalen
         payload = turn(command, "How do you explain this?", evidence="E01")
         before = client.get("/api/attempt").json()
         assert client.post(path, json=payload).json() == {"status": "fallback"}
+        assert f"operation=witness outcome={status} elapsed_ms=" in caplog.text
+        assert payload["question"] not in caplog.text and "Leaked" not in caplog.text
         assert client.get("/api/attempt").json() == before
         prepared = client.post(
             path, json={**payload, "mode": "prepared", "consent": False}

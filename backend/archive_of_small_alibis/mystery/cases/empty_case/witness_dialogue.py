@@ -116,16 +116,26 @@ def prepare_turn(
     )
 
 
-def render_turn(turn: Turn, renderer: WitnessRenderer) -> str | None:
+def render_turn(
+    turn: Turn, renderer: WitnessRenderer
+) -> tuple[str | None, Literal["rendered", "unavailable", "timeout", "invalid_output"]]:
     started = monotonic()
     try:
         raw = renderer.generate(turn.render, timeout_ms=RESPONSE_TIMEOUT_MS)
-        if len(raw) > 256 or monotonic() - started >= RESPONSE_TIMEOUT_MS / 1000:
-            return None
+    except RenderingUnavailable:
+        return None, "unavailable"
+    except TimeoutError:
+        return None, "timeout"
+    if monotonic() - started >= RESPONSE_TIMEOUT_MS / 1_000:
+        return None, "timeout"
+    if not isinstance(raw, str) or len(raw) > 256:
+        return None, "invalid_output"
+    try:
         selected = VariantSelection.model_validate_json(raw)
-    except RenderingUnavailable, TimeoutError, ValidationError:
-        return None
-    return turn.render.options.get(selected.variant_id)
+    except ValidationError:
+        return None, "invalid_output"
+    text = turn.render.options.get(selected.variant_id)
+    return text, "rendered" if text is not None else "invalid_output"
 
 
 def accept_turn(

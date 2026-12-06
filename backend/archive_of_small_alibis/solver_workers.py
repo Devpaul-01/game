@@ -5,6 +5,8 @@ from multiprocessing import get_context
 from threading import BoundedSemaphore, Lock
 from time import monotonic
 
+from .operations import record_operation
+
 
 def _run[T](operation: Callable[..., T], args: tuple, deadline: float) -> T:
     return operation(*args, timeout_ms=max(0, int((deadline - monotonic()) * 1_000)))
@@ -49,8 +51,10 @@ class SolverWorkers:
             self._executor = self._create_executor()
 
     def execute[T](self, operation: Callable[..., T], *args) -> T | None:
-        deadline = monotonic() + self._timeout
+        started = monotonic()
+        deadline = started + self._timeout
         if not self._capacity.acquire(blocking=False):
+            record_operation("solver_worker", "queue_full", started)
             return None
         try:
             with self._lock:
@@ -71,6 +75,7 @@ class SolverWorkers:
             return future.result(timeout=max(0, deadline - monotonic()))
         except TimeoutError:
             future.cancel()
+            record_operation("solver_worker", "timeout", started)
             return None
         except BrokenProcessPool:
             self._recover(executor)

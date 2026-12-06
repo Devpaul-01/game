@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from dataclasses import asdict, replace
 from logging import getLogger
 from os import getenv
+from time import monotonic
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
@@ -73,6 +74,7 @@ from .mystery.cases.empty_case.witness_dialogue import (
     prepare_turn,
     render_turn,
 )
+from .operations import record_operation
 from .postgres import PostgresStore
 from .sessions import SESSION_AGE, PreviewStore, ProviderLimits, Session
 from .solver_workers import SolverWorkers
@@ -489,6 +491,7 @@ def create_preview_app(
                 if work.draft == command.draft and work.prose == command.prose:
                     return work
                 if work.revision != command.revision:
+                    logger.info("operation=draft_save outcome=stale_revision")
                     raise HTTPException(
                         409,
                         "The accusation draft changed in another view. Review your edits and save again.",
@@ -525,6 +528,7 @@ def create_preview_app(
             if existing == note:
                 return _attempt_view(attempt)
             if command.revision != attempt.notebook_revision:
+                logger.info("operation=notebook_save outcome=stale_revision")
                 raise HTTPException(
                     409,
                     "The notebook changed in another view. Review your note and save again.",
@@ -576,6 +580,8 @@ def create_preview_app(
     def live_turn(witness: Witness, command: LiveInterviewRequest, request: Request):
         token = request.cookies.get(COOKIE)
 
+        started = monotonic()
+
         def prepare(attempt: Attempt):
             try:
                 return prepare_turn(
@@ -611,9 +617,17 @@ def create_preview_app(
                     else None
                 )
                 if reservation is None:
+                    record_operation(
+                        "witness",
+                        "quota_exhausted"
+                        if witness_renderer is not None
+                        else "disabled",
+                        started,
+                    )
                     return {"status": "fallback"}
             assert witness_renderer is not None
-            text = render_turn(turn, witness_renderer)
+            text, status = render_turn(turn, witness_renderer)
+            record_operation("witness", status, started)
         finally:
             if reservation is not None:
                 finish_dispatch(reservation)
@@ -653,6 +667,7 @@ def create_preview_app(
                 return _verdict_view(saved)
             if snapshot.accepted_proof is not None:
                 raise HTTPException(409, "This case is already solved.")
+        started = monotonic()
         try:
             workers = getattr(request.app.state, "solver_workers", None)
             verdict = (
@@ -666,6 +681,7 @@ def create_preview_app(
                 )
         except ValueError as error:
             raise HTTPException(422, str(error)) from None
+        record_operation("proof", verdict.failure or verdict.status, started)
         with store.session(token) as session:
             current = _active(session, command)
             if (saved := _saved_verdict(current, command)) is not None:
@@ -690,6 +706,7 @@ def create_preview_app(
         if not command.prose.strip():
             raise HTTPException(422, "Enter the accusation you want to translate.")
         reservation = None
+        started = monotonic()
         try:
             with store.session(token) as session:
                 attempt = _active(session, command)
@@ -699,11 +716,17 @@ def create_preview_app(
                     provider_limits.reserve(session) if translator is not None else None
                 )
                 if reservation is None:
+                    record_operation(
+                        "translation",
+                        "quota_exhausted" if translator is not None else "disabled",
+                        started,
+                    )
                     return Translation(TranslationStatus.UNAVAILABLE)
             assert translator is not None
             outcome = translate_accusation(
                 command.prose, attempt.discovered, translator
             )
+            record_operation("translation", outcome.status, started)
         finally:
             if reservation is not None:
                 finish_dispatch(reservation)
@@ -763,6 +786,7 @@ def create_preview_app(
             if experiment.pending:
                 raise HTTPException(409, "An experiment is already running.")
             session.experiment, analysis_request = editor.begin_run(experiment)
+        started = monotonic()
         try:
             workers = getattr(request.app.state, "solver_workers", None)
             result = (
@@ -772,6 +796,9 @@ def create_preview_app(
             )
             if result is None:
                 result = run_analysis(analysis_request, timeout_ms=0)
+            record_operation(
+                "editor", result.analysis.failure or result.analysis.outcome, started
+            )
         except Exception:
             with store.session(token) as session:
                 experiment = _experiment(session, command.experiment_id)
