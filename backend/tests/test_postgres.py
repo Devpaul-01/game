@@ -244,9 +244,13 @@ def test_public_origin_and_readiness_check_the_pinned_release(database_url, tmp_
         tmp_path,
         database_url=database_url,
         public_origin="https://Playtest.example:443/",
+        playtest_contact="privacy@example.test",
     )
     with TestClient(app, base_url="http://playtest.example") as client:
         assert client.get("/health/ready").json() == {"status": "ok"}
+        assert client.get("/api/case").json()["save_policy"] == {
+            "deletion_contact": "privacy@example.test"
+        }
         probe_headers = {"Host": "healthcheck.railway.app"}
         assert client.get("/health/ready", headers=probe_headers).status_code == 200
         assert client.get("/", headers=probe_headers).status_code == 400

@@ -47,7 +47,12 @@ export type Attempt = {
   witnesses: Witness[];
 };
 
-export type CaseFile = { title: string; incident: string; resume_notice: string };
+export type CaseFile = {
+  title: string;
+  incident: string;
+  resume_notice: string;
+  save_policy: { deletion_contact: string | null } | null;
+};
 export type Staff = "mara" | "elias" | "jo";
 
 type Sources = { sources: string[] };

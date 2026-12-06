@@ -160,6 +160,13 @@ export default function App() {
           {attempt?.solved ? "Review Case" : attempt ? "Continue Investigation" : "Start Investigation"}
         </button>
         <p className="notice">{caseFile.resume_notice}</p>
+        {caseFile.save_policy && <details className="notice">
+          <summary>Save retention and deletion</summary>
+          <p>The operator keeps current and earlier attempts after the playtest with no scheduled deletion.</p>
+          {caseFile.save_policy.deletion_contact && <p>
+            For deletion inquiries, contact {caseFile.save_policy.deletion_contact}.
+          </p>}
+        </details>}
       </section>}
       {page !== "file" && attempt && caseFile && <>
         <header className="case-heading">

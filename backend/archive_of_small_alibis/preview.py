@@ -335,6 +335,7 @@ def create_preview_app(
     witness_renderer: WitnessRenderer | None = None,
     database_url: str | None = None,
     public_origin: str | None = None,
+    playtest_contact: str | None = None,
 ):
     hosts = ["127.0.0.1", "localhost", "testserver"]
     if public_origin:
@@ -435,6 +436,9 @@ def create_preview_app(
                 )
                 + "Clearing browser data removes access to your save."
             ),
+            "save_policy": {"deletion_contact": playtest_contact}
+            if public_origin
+            else None,
         }
 
     @api.post("/session", status_code=204)
@@ -862,5 +866,6 @@ app = create_preview_app(
     translator=GroqTranslationProvider(groq_api_key) if groq_api_key else None,
     database_url=getenv("ALIBIS_DATABASE_URL"),
     public_origin=getenv("ALIBIS_PUBLIC_ORIGIN"),
+    playtest_contact=getenv("ALIBIS_PLAYTEST_CONTACT", "").strip() or None,
     witness_renderer=GroqWitnessRenderer(groq_api_key) if groq_api_key else None,
 )

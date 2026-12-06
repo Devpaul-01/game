@@ -25,6 +25,7 @@ export default defineConfig({
     env: {
       GROQ_API_KEY: "",
       ALIBIS_PUBLIC_ORIGIN: https ? origin : "",
+      ALIBIS_PLAYTEST_CONTACT: https ? "privacy@example.test" : "",
       ...(cert && key ? { UVICORN_SSL_CERTFILE: cert, UVICORN_SSL_KEYFILE: key } : {}),
     },
   },

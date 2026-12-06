@@ -69,7 +69,7 @@ Application logs include `operation`, `outcome`, and `elapsed_ms` for live rende
 
 The Dockerfile builds the React bundle and installs only the locked Python runtime dependencies. It serves both from one process on Railway's `PORT`, or port 8000 locally. Build from the repository root with `docker build -t archive-of-small-alibis .`. Railway reads `railway.toml` and waits for `/health/ready` before switching traffic. The Railway probe hostname has access to the health routes.
 
-Apply the PostgreSQL migrations before starting the candidate. Set `ALIBIS_DATABASE_URL` to the backend's TLS-enabled PostgreSQL connection string and `ALIBIS_PUBLIC_ORIGIN` to the exact public HTTPS origin. Set `GROQ_API_KEY` only when testing live features. Configure these values as service variables. Verify readiness, browser save isolation, and resume using the deployed HTTPS origin. [Railway health checks](https://docs.railway.com/deployments/healthchecks)
+Apply the PostgreSQL migrations before starting the candidate. Set `ALIBIS_DATABASE_URL` to the backend's TLS-enabled PostgreSQL connection string and `ALIBIS_PUBLIC_ORIGIN` to the exact public HTTPS origin. Set `ALIBIS_PLAYTEST_CONTACT` to the operator?s public contact for deletion inquiries before sharing the playtest. The hosted case cover shows this contact alongside the retention policy. Set `GROQ_API_KEY` only after verifying Groq?s organization-level data controls for the intended environment. Configure these values as service variables. Verify readiness, browser save isolation, and resume using the deployed HTTPS origin. [Railway health checks](https://docs.railway.com/deployments/healthchecks)
 
 ## Checks
 
