@@ -104,3 +104,41 @@ def test_editor_is_private_and_requires_an_accepted_accusation() -> None:
         command["attempt_id"] = attempt["id"]
         assert client.post(path, json=command).status_code == 404
         assert client.get(f"{path}/{uuid4()}/runs/1/comparison").status_code == 404
+
+
+def test_restart_requires_confirmation_and_rejects_commands_for_retired_attempts() -> (
+    None
+):
+    with TestClient(create_preview_app(), base_url=ORIGIN) as client:
+        client.headers["Origin"] = ORIGIN
+        client.post("/api/session")
+        saved = client.post("/api/attempt/start").json()
+        command = {"attempt_id": saved["id"], "case_version": saved["case_version"]}
+        assert (
+            client.post(
+                "/api/attempt/inspections", json={**command, "lead": "entrance"}
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                "/api/attempt/restart", json={**command, "confirmed": False}
+            ).status_code
+            == 422
+        )
+        assert client.get("/api/attempt/evidence/E02").status_code == 200
+        restart = client.post(
+            "/api/attempt/restart", json={**command, "confirmed": True}
+        )
+        assert restart.status_code == 200
+        fresh = restart.json()
+        assert fresh["id"] != saved["id"]
+        assert fresh["case_version"] == saved["case_version"]
+        assert client.get("/api/attempt/evidence/E02").status_code == 404
+        assert (
+            client.post(
+                "/api/attempt/inspections", json={**command, "lead": "entrance"}
+            ).status_code
+            == 409
+        )
+        assert client.post("/api/attempt/start").json() == fresh

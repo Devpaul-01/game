@@ -4,6 +4,7 @@ import { ApiError, command, names, request, send } from "./api";
 import type { Attempt, CaseFile, Claim, Draft, EvidenceCard, Verdict, Witness } from "./api";
 import { CaseReconstruction } from "./CaseReconstruction";
 import { AmbiguityEditor } from "./AmbiguityEditor";
+import { RestartInvestigation } from "./RestartInvestigation";
 import { RecordCard } from "./RecordCard";
 import { ProofBuilder } from "./ProofBuilder";
 import { ProseTranslation } from "./ProseTranslation";
@@ -260,6 +261,17 @@ export default function App() {
           <CaseReconstruction />
         </section>}
       </>}
+      {attempt && !attempt.solved && <RestartInvestigation key={attempt.id} pending={pending}
+        onRestart={() => perform(async () => {
+          const fresh = await send<Attempt>("/attempt/restart", { ...command(attempt), confirmed: true });
+          setAttempt(fresh);
+          selectWitness(undefined);
+          setCard(undefined);
+          setDraft({ suspect: null, claims: [] });
+          setProse("");
+          setVerdict(undefined);
+          setPage("leads");
+        })} />}
     </main>
   </div>;
 }

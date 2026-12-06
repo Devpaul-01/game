@@ -66,6 +66,7 @@ SESSION_AGE = 60 * 60 * 24 * 365
 class Session:
     attempt: Attempt | None = None
     experiment: Experiment | None = None
+    retired_attempts: list[Attempt] = field(default_factory=list)
     translation_dispatches: list[float] = field(default_factory=list)
 
 
@@ -125,6 +126,10 @@ class AttemptRequest(BaseModel):
 
     attempt_id: UUID
     case_version: int
+
+
+class RestartRequest(AttemptRequest):
+    confirmed: Literal[True]
 
 
 class InspectionRequest(AttemptRequest):
@@ -269,7 +274,10 @@ def create_preview_app(
         return {
             "title": CASE_TITLE,
             "incident": INCIDENT,
-            "resume_notice": "This local preview keeps your progress while the server is running.",
+            "resume_notice": (
+                "Your progress is available in this browser while the preview server is running. "
+                "Clearing browser data removes access to your save."
+            ),
         }
 
     @api.post("/session", status_code=204)
@@ -297,6 +305,17 @@ def create_preview_app(
             if session.attempt is None:
                 session.attempt = start_attempt()
             return _attempt_view(session.attempt)
+
+    @api.post("/attempt/restart")
+    def restart(command: RestartRequest, request: Request):
+        with store.session(request.cookies.get(COOKIE)) as session:
+            current = _active(session, command)
+            if current.accepted_proof is not None:
+                raise HTTPException(409, "This case is already solved.")
+            fresh = start_attempt()
+            session.retired_attempts.append(current)
+            session.attempt = fresh
+            return _attempt_view(fresh)
 
     @api.post("/attempt/inspections")
     def inspect(command: InspectionRequest, request: Request):

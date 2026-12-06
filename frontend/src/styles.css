@@ -100,3 +100,5 @@ main { width: min(72rem, calc(100% - 2.5rem)); margin-inline: auto; padding-bloc
 .experiment-detail details { margin-block: 0.55rem; }
 .history-comparison { width: 100%; border-collapse: collapse; text-align: left; }
 .history-comparison th, .history-comparison td { padding: 0.5rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+
+.restart-investigation { margin-top: 1.5rem; }
