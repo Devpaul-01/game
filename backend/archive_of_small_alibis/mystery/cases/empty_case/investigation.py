@@ -3,6 +3,7 @@ from enum import StrEnum
 from uuid import UUID, uuid4
 
 from .accusation_draft import AccusationDraft
+from .hints import Hint
 from .release import Evidence
 
 CASE_TITLE = "The Empty Case"
@@ -164,6 +165,7 @@ class Attempt:
     statements: tuple[Statement, ...]
     mara_revised: bool = False
     accepted_proof: AccusationDraft | None = None
+    hints: tuple[Hint, ...] = ()
 
 
 def start_attempt() -> Attempt:

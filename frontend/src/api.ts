@@ -22,6 +22,8 @@ export type Attempt = {
   id: string;
   case_version: number;
   solved: boolean;
+  hints: { level: number; text: string }[];
+  can_request_hint: boolean;
   leads: Lead[];
   evidence: EvidenceRef[];
   witnesses: Witness[];

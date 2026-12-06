@@ -27,6 +27,7 @@ from .mystery.cases.empty_case.accusation_draft import (
 )
 from .mystery.cases.empty_case.evidence_cards import EVIDENCE_CARDS
 from .mystery.cases.empty_case.groq_translation import GroqTranslationProvider
+from .mystery.cases.empty_case.hints import next_hint
 from .mystery.cases.empty_case.investigation import (
     CASE_TITLE,
     INCIDENT,
@@ -68,6 +69,10 @@ class AttemptRequest(BaseModel):
 
 class RestartRequest(AttemptRequest):
     confirmed: Literal[True]
+
+
+class HintRequest(AttemptRequest):
+    received: int = Field(ge=0)
 
 
 class InspectionRequest(AttemptRequest):
@@ -161,6 +166,9 @@ def _attempt_view(attempt: Attempt) -> dict:
         "id": attempt.id,
         "case_version": EMPTY_CASE.version,
         "solved": attempt.accepted_proof is not None,
+        "hints": attempt.hints,
+        "can_request_hint": attempt.accepted_proof is None
+        and next_hint(attempt.discovered, len(attempt.hints)) is not None,
         "leads": [
             {
                 "id": lead,
@@ -275,6 +283,24 @@ def create_preview_app(
             session.retired_attempts.append(current)
             session.attempt = fresh
             return _attempt_view(fresh)
+
+    @api.post("/attempt/hints")
+    def request_hint(command: HintRequest, request: Request):
+        with store.session(request.cookies.get(COOKIE)) as session:
+            attempt = _active(session, command)
+            if command.received < len(attempt.hints):
+                return _attempt_view(attempt)
+            hint = next_hint(attempt.discovered, len(attempt.hints))
+            if (
+                attempt.accepted_proof
+                or command.received != len(attempt.hints)
+                or hint is None
+            ):
+                raise HTTPException(
+                    409, "No further hint is available for this investigation."
+                )
+            session.attempt = replace(attempt, hints=(*attempt.hints, hint))
+            return _attempt_view(session.attempt)
 
     @api.post("/attempt/inspections")
     def inspect(command: InspectionRequest, request: Request):
