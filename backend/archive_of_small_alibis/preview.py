@@ -1,5 +1,6 @@
 """Same-origin workflow preview with optional PostgreSQL saves."""
 
+from asyncio import to_thread
 from contextlib import asynccontextmanager
 from dataclasses import asdict, replace
 from logging import getLogger
@@ -357,8 +358,9 @@ def create_preview_app(
     @asynccontextmanager
     async def lifespan(app):
         workers = SolverWorkers()
-        app.state.solver_workers = workers
         try:
+            await to_thread(workers.warm_up, submit_accusation, run_analysis)
+            app.state.solver_workers = workers
             yield
         finally:
             workers.close()

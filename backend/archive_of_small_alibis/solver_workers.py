@@ -10,6 +10,10 @@ def _run[T](operation: Callable[..., T], args: tuple, deadline: float) -> T:
     return operation(*args, timeout_ms=max(0, int((deadline - monotonic()) * 1_000)))
 
 
+def _load_operations(*operations: Callable) -> None:
+    """Unpickling the operations imports their solver dependencies in the worker."""
+
+
 class SolverWorkers:
     """Bound hosted solver work while leaving request threads available to other routes."""
 
@@ -27,6 +31,15 @@ class SolverWorkers:
         return ProcessPoolExecutor(
             max_workers=self._workers, mp_context=get_context("spawn")
         )
+
+    def warm_up(self, *operations: Callable, timeout: float = 30) -> None:
+        deadline = monotonic() + timeout
+        pending = [
+            self._executor.submit(_load_operations, *operations)
+            for _ in range(self._workers)
+        ]
+        for future in pending:
+            future.result(timeout=max(0, deadline - monotonic()))
 
     def _recover(self, failed: ProcessPoolExecutor) -> None:
         with self._lock:

@@ -61,7 +61,7 @@ Restart the test app at the same origin using the restored database and reopen b
 
 ## Service readiness
 
-`/health/live` checks whether the web process responds. `/health/ready` checks that the frontend assets were built and, when PostgreSQL is configured, that the database has the private table migration and can serve the pinned case release. For an HTTPS deployment, set `ALIBIS_PUBLIC_ORIGIN` to the browser-facing origin. The service requires PostgreSQL in this mode and checks the incoming Host and mutation Origin against that configuration. Hosted proof checks and editor runs use two solver processes, with up to eight queued requests and a five-second budget that includes queue time.
+`/health/live` checks whether the web process responds. `/health/ready` checks that the frontend assets were built and, when PostgreSQL is configured, that the database has the private table migration and can serve the pinned case release. For an HTTPS deployment, set `ALIBIS_PUBLIC_ORIGIN` to the browser-facing origin. The service requires PostgreSQL in this mode and checks the incoming Host and mutation Origin against that configuration. Hosted proof checks and editor runs use two solver processes started before the app accepts requests, with up to eight queued requests and a five-second budget that includes queue time.
 
 ## Railway candidate build
 

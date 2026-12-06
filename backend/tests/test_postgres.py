@@ -34,9 +34,11 @@ def database_url():
             db.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
 
 
-def client_for(dsn: str, cookies: Cookies | None = None) -> TestClient:
+def client_for(
+    dsn: str, cookies: Cookies | None = None, *, hosted: bool = False
+) -> TestClient:
     return TestClient(
-        create_preview_app(database_url=dsn),
+        create_preview_app(database_url=dsn, public_origin=ORIGIN if hosted else None),
         base_url=ORIGIN,
         cookies=cookies,
         headers={"Origin": ORIGIN},
@@ -144,7 +146,7 @@ def test_resume_isolated_attempt_and_keep_archived_attempt(database_url: str) ->
 
 
 def test_resume_accepted_proof_and_verified_editor_result(database_url: str) -> None:
-    with client_for(database_url) as player:
+    with client_for(database_url, hosted=True) as player:
         player.post("/api/session")
         attempt = player.post("/api/attempt/start").json()
         command = {"attempt_id": attempt["id"], "case_version": attempt["case_version"]}
