@@ -15,6 +15,15 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .editor.experiments import (
+    Editor,
+    EditorAttempt,
+    EditorUnavailable,
+    Experiment,
+    SelectionConflict,
+    run_analysis,
+)
+from .editor.views import compare, explain, inspect_source, workspace
 from .main import FRONTEND_DIST, create_app
 from .mystery.cases.empty_case.accusation_draft import (
     AccusationDraft,
@@ -38,7 +47,7 @@ from .mystery.cases.empty_case.investigation import (
     interview,
     start_attempt,
 )
-from .mystery.cases.empty_case.proof import VerdictStatus
+from .mystery.cases.empty_case.proof import Verdict, VerdictStatus
 from .mystery.cases.empty_case.release import EMPTY_CASE, Evidence
 from .mystery.cases.empty_case.translation import (
     MAX_PROSE,
@@ -55,6 +64,7 @@ SESSION_AGE = 60 * 60 * 24 * 365
 @dataclass
 class Session:
     attempt: Attempt | None = None
+    experiment: Experiment | None = None
     translation_dispatches: list[float] = field(default_factory=list)
 
 
@@ -138,6 +148,42 @@ class AccusationRequest(AttemptRequest):
 class TranslationRequest(AttemptRequest):
     prose: str = Field(max_length=MAX_PROSE)
     consent: Literal[True]
+
+
+class ExperimentRequest(AttemptRequest):
+    experiment_id: UUID
+
+
+class RunExperimentRequest(ExperimentRequest):
+    revision: int = Field(ge=0)
+
+
+class SelectEvidenceRequest(RunExperimentRequest):
+    retained: list[Evidence] = Field(max_length=len(EMPTY_CASE.evidence))
+
+
+def _editor(attempt: Attempt) -> Editor:
+    if attempt.accepted_proof is None:
+        raise HTTPException(404, "Solve the case to open the editor.")
+    return Editor(
+        EditorAttempt(
+            attempt.id,
+            Verdict(VerdictStatus.SUPPORTED),
+            attempt.discovered,
+            frozenset(
+                Evidence(source)
+                for claim in attempt.accepted_proof.claims
+                for source in claim.sources
+            ),
+        )
+    )
+
+
+def _experiment(session: Session, experiment_id: UUID) -> Experiment:
+    experiment = session.experiment
+    if experiment is None or experiment.id != experiment_id:
+        raise HTTPException(404, "The experiment is unavailable.")
+    return experiment
 
 
 def _require_origin(request: Request) -> None:
@@ -334,6 +380,83 @@ def create_preview_app(
                     404, "There is no accepted proof for this investigation."
                 )
             return accepted
+
+    @api.post("/attempt/editor")
+    def open_editor(command: AttemptRequest, request: Request):
+        with store.session(request.cookies.get(COOKIE)) as session:
+            editor = _editor(_active(session, command))
+            if session.experiment is None:
+                session.experiment = editor.start()
+            return workspace(editor, session.experiment)
+
+    @api.post("/attempt/editor/selection")
+    def select_evidence(command: SelectEvidenceRequest, request: Request):
+        with store.session(request.cookies.get(COOKIE)) as session:
+            editor = _editor(_active(session, command))
+            experiment = _experiment(session, command.experiment_id)
+            try:
+                session.experiment = editor.select(
+                    experiment,
+                    frozenset(command.retained),
+                    expected_revision=command.revision,
+                )
+            except SelectionConflict as error:
+                raise HTTPException(409, str(error)) from None
+            return workspace(editor, session.experiment)
+
+    @api.post("/attempt/editor/runs")
+    def analyze_selection(command: RunExperimentRequest, request: Request):
+        token = request.cookies.get(COOKIE)
+        with store.session(token) as session:
+            editor = _editor(_active(session, command))
+            experiment = _experiment(session, command.experiment_id)
+            if experiment.revision != command.revision:
+                raise HTTPException(409, "The evidence selection has changed.")
+            if experiment.pending:
+                raise HTTPException(409, "An experiment is already running.")
+            session.experiment, analysis_request = editor.begin_run(experiment)
+        try:
+            result = run_analysis(analysis_request)
+        except Exception:
+            with store.session(token) as session:
+                experiment = _experiment(session, command.experiment_id)
+                session.experiment = replace(experiment, pending=())
+            raise
+        with store.session(token) as session:
+            editor = _editor(_active(session, command))
+            experiment = _experiment(session, command.experiment_id)
+            session.experiment = editor.record_run(experiment, result)
+            return workspace(editor, session.experiment)
+
+    @api.get("/attempt/editor/{experiment_id}/runs/{number}/explanation")
+    def explain_run(experiment_id: UUID, number: int, request: Request):
+        with store.session(request.cookies.get(COOKIE)) as session:
+            editor = _editor(_active(session))
+            experiment = _experiment(session, experiment_id)
+            try:
+                return explain(editor, experiment, number)
+            except EditorUnavailable as error:
+                raise HTTPException(404, str(error)) from None
+
+    @api.get("/attempt/editor/{experiment_id}/runs/{number}/comparison")
+    def compare_run(experiment_id: UUID, number: int, request: Request):
+        with store.session(request.cookies.get(COOKIE)) as session:
+            editor = _editor(_active(session))
+            experiment = _experiment(session, experiment_id)
+            try:
+                return compare(editor, experiment, number)
+            except EditorUnavailable as error:
+                raise HTTPException(404, str(error)) from None
+
+    @api.post("/attempt/editor/sources/{source}")
+    def open_editor_source(
+        source: Evidence, command: ExperimentRequest, request: Request
+    ):
+        with store.session(request.cookies.get(COOKIE)) as session:
+            editor = _editor(_active(session, command))
+            experiment = _experiment(session, command.experiment_id)
+            session.experiment, card = inspect_source(editor, experiment, source)
+            return {"workspace": workspace(editor, session.experiment), "card": card}
 
     app.include_router(api)
     return app

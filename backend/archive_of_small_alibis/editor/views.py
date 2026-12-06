@@ -49,6 +49,7 @@ class WorkspaceView:
     revision: int
     sources: tuple[SourceSelection, ...]
     result: ResultView | None
+    previous_results: tuple[ResultView, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -148,6 +149,13 @@ def workspace(editor: Editor, experiment: Experiment) -> WorkspaceView:
             for source in sorted(EMPTY_CASE.evidence)
         ),
         _result_view(experiment, current, visible) if current is not None else None,
+        tuple(
+            _result_view(experiment, run, visible)
+            for run in sorted(
+                experiment.runs, key=lambda run: run.request.number, reverse=True
+            )
+            if run != current
+        ),
     )
 
 

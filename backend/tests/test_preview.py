@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from fastapi.testclient import TestClient
 
 from archive_of_small_alibis.mystery.cases.empty_case.translation import (
@@ -82,3 +84,20 @@ def test_translation_needs_opt_in_and_never_accepts_a_proof() -> None:
         assert throttled.json() == {"status": "unavailable", "draft": None}
         assert len(provider.requests) == 5 and not provider.requests[0].evidence
         assert client.get("/api/attempt/proof").status_code == 404
+
+
+def test_editor_is_private_and_requires_an_accepted_accusation() -> None:
+    with TestClient(create_preview_app(), base_url=ORIGIN) as client:
+        path = "/api/attempt/editor"
+        command = {"attempt_id": str(uuid4()), "case_version": 1}
+        assert (
+            client.post(path, headers={"Origin": ORIGIN}, json=command).status_code
+            == 401
+        )
+        client.headers["Origin"] = ORIGIN
+        client.post("/api/session")
+        attempt = client.post("/api/attempt/start").json()
+        assert client.post(path, json=command).status_code == 409
+        command["attempt_id"] = attempt["id"]
+        assert client.post(path, json=command).status_code == 404
+        assert client.get(f"{path}/{uuid4()}/runs/1/comparison").status_code == 404
