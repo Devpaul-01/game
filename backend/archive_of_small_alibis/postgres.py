@@ -53,9 +53,13 @@ class PostgresStore:
     def ready(self) -> bool:
         try:
             with self._connect() as db:
-                schema = db.execute(
-                    "SELECT to_regclass('provider_dispatch') IS NOT NULL AS migrated"
-                ).fetchone()
+                schema = db.execute("""
+                    SELECT count(*) = 4 AND bool_and(relrowsecurity) AS migrated
+                    FROM pg_class WHERE oid IN (
+                        to_regclass('case_release'), to_regclass('browser_session'),
+                        to_regclass('case_attempt'), to_regclass('provider_dispatch')
+                    )
+                """).fetchone()
                 return bool(schema and schema["migrated"] and self._release_matches(db))
         except Error:
             return False

@@ -40,13 +40,14 @@ The preview uses in-memory saves by default. To test durable saves, apply the mi
 ```sh
 psql --set=ON_ERROR_STOP=1 --file=backend/migrations/001_browser_saves.sql
 psql --set=ON_ERROR_STOP=1 --file=backend/migrations/002_provider_dispatches.sql
+psql --set=ON_ERROR_STOP=1 --file=backend/migrations/003_private_game_tables.sql
 ```
 
-Configure `psql` to connect to the same database as the app. If the browser saves migration is already applied, apply only the provider dispatch migration. Groq capacity is shared across app instances when PostgreSQL is configured. Use a separate test database for integration checks. Set `ALIBIS_TEST_DATABASE_URL` to its connection string, then run `pytest` through uv as below. The tests apply the migration in temporary schemas and exercise resume across fresh app instances.
+Configure `psql` to connect to the same database as the app. On an existing database, apply each pending migration in order. Connect the app with the backend-only role that owns the game tables. The private table migration enables row-level security and removes table grants for `PUBLIC` and any Supabase API roles present. Groq capacity is shared across app instances when PostgreSQL is configured. Use a separate test database for integration checks. Set `ALIBIS_TEST_DATABASE_URL` to its connection string, then run `pytest` through uv as below. The tests apply the migration in temporary schemas and exercise resume across fresh app instances.
 
 ## Service readiness
 
-`/health/live` checks whether the web process responds. `/health/ready` checks that the frontend assets were built and, when PostgreSQL is configured, that the database can serve the pinned case release. For an HTTPS deployment, set `ALIBIS_PUBLIC_ORIGIN` to the browser-facing origin. The service requires PostgreSQL in this mode and checks the incoming Host and mutation Origin against that configuration. Hosted proof checks and editor runs use two solver processes, with up to eight queued requests and a five-second budget that includes queue time.
+`/health/live` checks whether the web process responds. `/health/ready` checks that the frontend assets were built and, when PostgreSQL is configured, that the database has the private table migration and can serve the pinned case release. For an HTTPS deployment, set `ALIBIS_PUBLIC_ORIGIN` to the browser-facing origin. The service requires PostgreSQL in this mode and checks the incoming Host and mutation Origin against that configuration. Hosted proof checks and editor runs use two solver processes, with up to eight queued requests and a five-second budget that includes queue time.
 
 ## Railway candidate build
 

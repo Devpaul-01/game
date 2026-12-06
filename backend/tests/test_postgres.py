@@ -267,6 +267,12 @@ def test_public_origin_and_readiness_check_the_pinned_release(database_url, tmp_
             == 400
         )
         with connect(database_url) as db:
+            db.execute("ALTER TABLE case_attempt DISABLE ROW LEVEL SECURITY")
+        assert client.get("/health/ready", headers=probe_headers).status_code == 503
+        with connect(database_url) as db:
+            db.execute("ALTER TABLE case_attempt ENABLE ROW LEVEL SECURITY")
+        assert client.get("/health/ready", headers=probe_headers).status_code == 200
+        with connect(database_url) as db:
             db.execute("UPDATE case_release SET definition = '{}'::jsonb")
         assert client.get("/health/ready", headers=probe_headers).status_code == 503
         assert client.get("/health/live").status_code == 200
