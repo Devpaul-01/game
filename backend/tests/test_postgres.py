@@ -1,0 +1,185 @@
+from os import getenv
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from httpx2 import Cookies
+from psycopg import connect, sql
+from psycopg.conninfo import make_conninfo
+
+from archive_of_small_alibis.preview import COOKIE, create_preview_app
+
+ORIGIN = "https://testserver"
+SQL = Path(__file__).resolve().parents[1] / "migrations" / "001_browser_saves.sql"
+
+
+@pytest.fixture
+def database_url():
+    dsn = getenv("ALIBIS_TEST_DATABASE_URL")
+    if not dsn:
+        pytest.skip("Set ALIBIS_TEST_DATABASE_URL for PostgreSQL integration tests.")
+    schema = f"alibis_test_{uuid4().hex}"
+    with connect(dsn, autocommit=True) as db:
+        db.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
+        try:
+            isolated = make_conninfo(dsn, options=f"-csearch_path={schema}")
+            with connect(isolated, autocommit=True) as setup:
+                setup.execute(SQL.read_text(encoding="utf-8"))
+            yield isolated
+        finally:
+            db.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(sql.Identifier(schema)))
+
+
+def client_for(dsn: str, cookies: Cookies | None = None) -> TestClient:
+    return TestClient(
+        create_preview_app(database_url=dsn),
+        base_url=ORIGIN,
+        cookies=cookies,
+        headers={"Origin": ORIGIN},
+    )
+
+
+def test_resume_isolated_attempt_and_keep_archived_attempt(database_url: str) -> None:
+    with client_for(database_url) as player:
+        assert player.post("/api/session").status_code == 204
+        original = player.post("/api/attempt/start").json()
+        command = {
+            "attempt_id": original["id"],
+            "case_version": original["case_version"],
+        }
+        assert (
+            player.post(
+                "/api/attempt/inspections", json={**command, "lead": "entrance"}
+            ).status_code
+            == 200
+        )
+        assert (
+            player.post(
+                "/api/attempt/interviews/mara/turns",
+                json={**command, "evidence": "E01"},
+            ).status_code
+            == 200
+        )
+        cookies = Cookies(player.cookies)
+
+    with (
+        client_for(database_url, cookies) as resumed,
+        client_for(database_url) as other,
+    ):
+        view = resumed.get("/api/attempt")
+        assert view.status_code == 200
+        assert view.json()["id"] == original["id"]
+        assert len(view.json()["witnesses"][0]["statements"]) == 2
+        assert resumed.get("/api/attempt/evidence/E02").status_code == 200
+        assert resumed.cookies[COOKIE] == cookies[COOKIE]
+        assert "Max-Age=31536000" in view.headers["set-cookie"]
+        assert other.get("/api/attempt").status_code == 401
+        assert other.post("/api/session").status_code == 204
+        assert other.post("/api/attempt/start").json()["id"] != original["id"]
+        assert other.get("/api/attempt/evidence/E02").status_code == 404
+        fresh = resumed.post(
+            "/api/attempt/restart", json={**command, "confirmed": True}
+        ).json()
+        assert fresh["id"] != original["id"]
+        assert resumed.get("/api/attempt/evidence/E02").status_code == 404
+
+    with client_for(database_url, cookies) as resumed, connect(database_url) as db:
+        assert resumed.get("/api/attempt").json()["id"] == fresh["id"]
+        old = db.execute(
+            "SELECT state FROM case_attempt WHERE id = %s", (original["id"],)
+        ).fetchone()
+        assert old is not None and "E02" in old[0]["discovered"]
+        assert db.execute("SELECT count(*) FROM case_attempt").fetchone() == (3,)
+
+
+def test_resume_accepted_proof_and_verified_editor_result(database_url: str) -> None:
+    with client_for(database_url) as player:
+        player.post("/api/session")
+        attempt = player.post("/api/attempt/start").json()
+        command = {"attempt_id": attempt["id"], "case_version": attempt["case_version"]}
+        for lead in (
+            "entrance",
+            "exhibit",
+            "incident_packet",
+            "lobby_desk",
+            "passage",
+            "prep_alcove",
+            "loading_bay",
+        ):
+            assert (
+                player.post(
+                    "/api/attempt/inspections", json={**command, "lead": lead}
+                ).status_code
+                == 200
+            )
+        proof = {
+            "suspect": "elias",
+            "claims": [
+                {
+                    "kind": "removal_window",
+                    "after": "6:10",
+                    "by": "6:14",
+                    "sources": ["E03", "E04"],
+                },
+                {"kind": "remover_on_roster", "sources": ["E05", "E06"]},
+                {
+                    "kind": "at_location",
+                    "person": "mara",
+                    "location": "lobby desk",
+                    "start": "6:09",
+                    "end": "6:15",
+                    "sources": ["E07"],
+                },
+                {
+                    "kind": "at_location",
+                    "person": "jo",
+                    "location": "loading bay",
+                    "start": "6:09",
+                    "end": "6:15",
+                    "sources": ["E08"],
+                },
+            ],
+        }
+        assert (
+            player.post(
+                "/api/attempt/accusations", json={**command, "draft": proof}
+            ).json()["status"]
+            == "supported"
+        )
+        editor = "/api/attempt/editor"
+        opened = player.post(editor, json=command).json()
+        experiment = {**command, "experiment_id": opened["experiment_id"]}
+        selected = player.post(
+            f"{editor}/selection",
+            json={
+                **experiment,
+                "revision": 0,
+                "retained": [f"E0{i}" for i in range(1, 8)],
+            },
+        ).json()
+        run = player.post(
+            f"{editor}/runs", json={**experiment, "revision": selected["revision"]}
+        ).json()
+        assert run["result"]["outcome"] == "different_remover_possible"
+        assert player.post(f"{editor}/sources/E09", json=experiment).status_code == 200
+        cookies = Cookies(player.cookies)
+
+    with client_for(database_url, cookies) as resumed:
+        assert resumed.get("/api/attempt/proof").json() == proof
+        workspace = resumed.post(editor, json=command).json()
+        assert workspace["result"] == run["result"]
+        assert workspace["sources"][-1] == {
+            "source": {
+                "id": "E09",
+                "title": "Courier inventory recording",
+                "opened": True,
+            },
+            "retained": False,
+            "used_in_proof": False,
+        }
+        comparison = resumed.get(
+            f"{editor}/{workspace['experiment_id']}/runs/1/comparison"
+        ).json()
+        assert comparison["possible_remover"] == "Jo Bell"
+        assert resumed.get("/api/attempt/evidence/E09").status_code == 404

@@ -1,19 +1,15 @@
-"""Local workflow preview with process-local session and attempt storage."""
+"""Same-origin workflow preview with optional PostgreSQL saves."""
 
-from collections.abc import Iterator
-from contextlib import contextmanager
-from dataclasses import asdict, dataclass, field, replace
-from hashlib import sha256
+from dataclasses import asdict, replace
 from os import getenv
-from secrets import token_urlsafe
-from threading import RLock
-from time import monotonic
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from psycopg import Error as DatabaseError
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.responses import JSONResponse
 
 from .editor.experiments import (
     Editor,
@@ -57,68 +53,10 @@ from .mystery.cases.empty_case.translation import (
     TranslationStatus,
     translate_accusation,
 )
+from .postgres import PostgresStore
+from .sessions import SESSION_AGE, PreviewStore, Session, TranslationLimits
 
 COOKIE = "__Host-small-alibis"
-SESSION_AGE = 60 * 60 * 24 * 365
-
-
-@dataclass
-class Session:
-    attempt: Attempt | None = None
-    experiment: Experiment | None = None
-    retired_attempts: list[Attempt] = field(default_factory=list)
-    translation_dispatches: list[float] = field(default_factory=list)
-
-
-class PreviewStore:
-    def __init__(self) -> None:
-        self._sessions: dict[bytes, Session] = {}
-        self._lock = RLock()
-        self._translation_dispatches: list[float] = []
-        self._translations_running = 0
-
-    def issue(self, token: str | None) -> str:
-        with self._lock:
-            if token and sha256(token.encode()).digest() in self._sessions:
-                return token
-            token = token_urlsafe(32)
-            self._sessions[sha256(token.encode()).digest()] = Session()
-            return token
-
-    @contextmanager
-    def session(self, token: str | None) -> Iterator[Session]:
-        with self._lock:
-            session = (
-                self._sessions.get(sha256(token.encode()).digest()) if token else None
-            )
-            if session is None:
-                raise HTTPException(401, "Start a browser session first.")
-            yield session
-
-    def reserve_translation(self, session: Session) -> bool:
-        with self._lock:
-            now = monotonic()
-            session.translation_dispatches[:] = [
-                sent for sent in session.translation_dispatches if now - sent < 86_400
-            ]
-            self._translation_dispatches[:] = [
-                sent for sent in self._translation_dispatches if now - sent < 86_400
-            ]
-            if (
-                len(session.translation_dispatches) >= 24
-                or len(self._translation_dispatches) >= 120
-                or sum(now - sent < 60 for sent in self._translation_dispatches) >= 5
-                or self._translations_running >= 2
-            ):
-                return False
-            session.translation_dispatches.append(now)
-            self._translation_dispatches.append(now)
-            self._translations_running += 1
-            return True
-
-    def finish_translation(self) -> None:
-        with self._lock:
-            self._translations_running -= 1
 
 
 class AttemptRequest(BaseModel):
@@ -192,6 +130,12 @@ def _experiment(session: Session, experiment_id: UUID) -> Experiment:
     return experiment
 
 
+def _set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        COOKIE, token, max_age=SESSION_AGE, secure=True, httponly=True, samesite="lax"
+    )
+
+
 def _require_origin(request: Request) -> None:
     if request.method not in {"GET", "HEAD"} and request.headers.get("origin") != str(
         request.base_url
@@ -253,20 +197,38 @@ def _attempt_view(attempt: Attempt) -> dict:
 
 
 def create_preview_app(
-    frontend_dist=FRONTEND_DIST, *, translator: TranslationProvider | None = None
+    frontend_dist=FRONTEND_DIST,
+    *,
+    translator: TranslationProvider | None = None,
+    database_url: str | None = None,
 ):
     app = create_app(frontend_dist)
     app.add_middleware(
         TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
     )
-    store = PreviewStore()
+    store = PostgresStore(database_url) if database_url else PreviewStore()
+    translation_limits = TranslationLimits()
     api = APIRouter(prefix="/api", dependencies=[Depends(_require_origin)])
+
+    @app.exception_handler(DatabaseError)
+    async def save_unavailable(request: Request, error: DatabaseError):
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "The save is unavailable. Try again in a moment."},
+        )
 
     @app.middleware("http")
     async def protect_api_cache(request: Request, call_next):
         response = await call_next(request)
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
+        token = request.cookies.get(COOKIE)
+        if (
+            token
+            and 200 <= response.status_code < 300
+            and request.url.path.startswith("/api/attempt")
+        ):
+            _set_session_cookie(response, token)
         return response
 
     @api.get("/case")
@@ -275,8 +237,12 @@ def create_preview_app(
             "title": CASE_TITLE,
             "incident": INCIDENT,
             "resume_notice": (
-                "Your progress is available in this browser while the preview server is running. "
-                "Clearing browser data removes access to your save."
+                (
+                    "Your progress is linked to this browser profile. "
+                    if database_url
+                    else "Your progress is available in this browser while the preview server is running. "
+                )
+                + "Clearing browser data removes access to your save."
             ),
         }
 
@@ -284,14 +250,7 @@ def create_preview_app(
     def establish_session(request: Request):
         token = store.issue(request.cookies.get(COOKIE))
         response = Response(status_code=204)
-        response.set_cookie(
-            COOKIE,
-            token,
-            max_age=SESSION_AGE,
-            secure=True,
-            httponly=True,
-            samesite="lax",
-        )
+        _set_session_cookie(response, token)
         return response
 
     @api.get("/attempt")
@@ -374,18 +333,24 @@ def create_preview_app(
         token = request.cookies.get(COOKIE)
         if not command.prose.strip():
             raise HTTPException(422, "Enter the accusation you want to translate.")
-        with store.session(token) as session:
-            attempt = _active(session, command)
-            if attempt.accepted_proof is not None:
-                raise HTTPException(409, "This case is already solved.")
-            if translator is None or not store.reserve_translation(session):
-                return Translation(TranslationStatus.UNAVAILABLE)
+        reserved = False
         try:
+            with store.session(token) as session:
+                attempt = _active(session, command)
+                if attempt.accepted_proof is not None:
+                    raise HTTPException(409, "This case is already solved.")
+                reserved = translator is not None and translation_limits.reserve(
+                    session
+                )
+                if not reserved:
+                    return Translation(TranslationStatus.UNAVAILABLE)
+            assert translator is not None
             outcome = translate_accusation(
                 command.prose, attempt.discovered, translator
             )
         finally:
-            store.finish_translation()
+            if reserved:
+                translation_limits.finish()
         with store.session(token) as session:
             if _active(session, command).accepted_proof is not None:
                 raise HTTPException(409, "This case is already solved.")
@@ -447,12 +412,22 @@ def create_preview_app(
         except Exception:
             with store.session(token) as session:
                 experiment = _experiment(session, command.experiment_id)
-                session.experiment = replace(experiment, pending=())
+                session.experiment = replace(
+                    experiment,
+                    pending=tuple(
+                        pending
+                        for pending in experiment.pending
+                        if pending != analysis_request
+                    ),
+                )
             raise
         with store.session(token) as session:
             editor = _editor(_active(session, command))
             experiment = _experiment(session, command.experiment_id)
-            session.experiment = editor.record_run(experiment, result)
+            try:
+                session.experiment = editor.record_run(experiment, result)
+            except EditorUnavailable as error:
+                raise HTTPException(409, str(error)) from None
             return workspace(editor, session.experiment)
 
     @api.get("/attempt/editor/{experiment_id}/runs/{number}/explanation")
@@ -491,5 +466,6 @@ def create_preview_app(
 
 groq_api_key = getenv("GROQ_API_KEY", "").strip()
 app = create_preview_app(
-    translator=GroqTranslationProvider(groq_api_key) if groq_api_key else None
+    translator=GroqTranslationProvider(groq_api_key) if groq_api_key else None,
+    database_url=getenv("ALIBIS_DATABASE_URL"),
 )

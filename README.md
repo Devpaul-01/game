@@ -1,6 +1,6 @@
 # Archive of Small Alibis
 
-The local preview serves the investigation desk, evidence, prepared interviews, structured accusations, accepted proof review, and the ambiguity editor from a single FastAPI origin. Progress is isolated by browser profile and lasts while the preview server runs. [Product requirements](PRD.md) · [Architecture](ARCHITECTURE.md)
+The local preview serves the investigation desk, evidence, prepared interviews, structured accusations, accepted proof review, and the ambiguity editor from a single FastAPI origin. Progress is isolated by browser profile. Configure PostgreSQL to keep supported progress across app restarts. [Product requirements](PRD.md) · [Architecture](ARCHITECTURE.md)
 
 ## Mystery verification
 
@@ -12,7 +12,7 @@ The engine checks complete modeled histories with Z3. Each search takes its own 
 
 The server-side editor starts with all evidence active and binds each run to a case release, evaluator version, and selection revision. When the remover is unique, the explanation marks a set of sources that jointly rules out every other remover. The solver can find more than one sufficient set. An older result remains available by run number after a selection edit.
 
-The editor's result, explanation, comparison, and clue inspection have separate response views. Clue inspection grants visibility within that experiment. Open the editor from the solved case. The local preview resumes the selection, opened sources, and completed runs while the server is running. [Editor architecture](ARCHITECTURE.md#7-playable-ambiguity-editor)
+The editor's result, explanation, comparison, and clue inspection have separate response views. Clue inspection grants visibility within that experiment. Open the editor from the solved case. Resume restores the selection, opened sources, and completed runs. [Editor architecture](ARCHITECTURE.md#7-playable-ambiguity-editor)
 
 ## Accusation drafts
 
@@ -32,6 +32,16 @@ uv run --project backend --locked uvicorn --app-dir backend archive_of_small_ali
 ```
 
 Open <http://127.0.0.1:8000/>. The same server answers <http://127.0.0.1:8000/health/live>. Build the frontend before starting FastAPI.
+
+## PostgreSQL saves
+
+The preview uses in-memory saves by default. To test durable saves, apply the first migration to an empty PostgreSQL database, set `ALIBIS_DATABASE_URL` to its connection string, and start the preview. The app pins the case release on startup. It persists discoveries, prepared replies, the accepted proof, and editor state. Confirmed restart starts a new attempt and retains the previous attempt separately.
+
+```sh
+psql --set=ON_ERROR_STOP=1 --file=backend/migrations/001_browser_saves.sql
+```
+
+Configure `psql` to connect to the same database as the app. Use a separate test database for integration checks. Set `ALIBIS_TEST_DATABASE_URL` to its connection string, then run `pytest` through uv as below. The tests apply the migration in temporary schemas and exercise resume across fresh app instances.
 
 ## Checks
 
