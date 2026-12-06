@@ -1,6 +1,6 @@
 # Archive of Small Alibis
 
-The local preview serves the investigation desk, evidence, prepared interviews, a sourced timeline, authored hints, structured accusations, accepted proof review, and the ambiguity editor from a single FastAPI origin. Progress is isolated by browser profile. Configure PostgreSQL to keep supported progress across app restarts. [Product requirements](PRD.md) · [Architecture](ARCHITECTURE.md)
+The local preview serves the investigation desk, evidence, live and prepared interviews, a sourced timeline, a linked notebook, authored hints, structured accusations, accepted proof review, and the ambiguity editor from a single FastAPI origin. Progress is isolated by browser profile. Configure PostgreSQL to keep supported progress across app restarts. [Product requirements](PRD.md) · [Architecture](ARCHITECTURE.md)
 
 ## Mystery verification
 
@@ -18,7 +18,7 @@ The editor's result, explanation, comparison, and clue inspection have separate 
 
 The Empty Case lives in `mystery/cases/empty_case` within the server package. The manual builder and prose translator share the same draft schema and explicit submission function. The translator sends the player's prose and only records named in that prose that the current attempt has discovered. It leaves unclear fields for review. Submitting an edited draft checks its claims and evidence against the player's current discoveries through the existing Z3 verifier.
 
-To enable optional prose translation in the local preview, set `GROQ_API_KEY` for the server process. Each player must opt in before translating. The structured builder remains available without a key or if translation fails. Preview rate limits reset when the server restarts.
+To enable optional prose translation in the local preview, set `GROQ_API_KEY` for the server process. Each player must opt in before translating. The structured builder remains available without a key or if translation fails. The same credential enables optional live witness rendering. The player confirms the interview notice before sending a question. Prepared replies remain available during provider failure.
 
 ## Local development
 
@@ -35,13 +35,17 @@ Open <http://127.0.0.1:8000/>. The same server answers <http://127.0.0.1:8000/he
 
 ## PostgreSQL saves
 
-The preview uses in-memory saves by default. To test durable saves, apply the first migration to an empty PostgreSQL database, set `ALIBIS_DATABASE_URL` to its connection string, and start the preview. The app pins the case release on startup. It persists discoveries, prepared replies, received hints, the accepted proof, and editor state. Confirmed restart starts a new attempt and retains the previous attempt separately.
+The preview uses in-memory saves by default. To test durable saves, apply the first migration to an empty PostgreSQL database, set `ALIBIS_DATABASE_URL` to its connection string, and start the preview. The app pins the case release on startup. It persists discoveries, accepted replies, received hints, notebook entries, accusation drafts and verdicts, and editor state. Confirmed restart starts a new attempt and retains the previous attempt separately.
 
 ```sh
 psql --set=ON_ERROR_STOP=1 --file=backend/migrations/001_browser_saves.sql
 ```
 
 Configure `psql` to connect to the same database as the app. Use a separate test database for integration checks. Set `ALIBIS_TEST_DATABASE_URL` to its connection string, then run `pytest` through uv as below. The tests apply the migration in temporary schemas and exercise resume across fresh app instances.
+
+## Service readiness
+
+`/health/live` checks whether the web process responds. `/health/ready` checks that the frontend assets were built and, when PostgreSQL is configured, that the database can serve the pinned case release. For an HTTPS deployment, set `ALIBIS_PUBLIC_ORIGIN` to the browser-facing origin. The service requires PostgreSQL in this mode and checks the incoming Host and mutation Origin against that configuration.
 
 ## Checks
 

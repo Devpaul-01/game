@@ -230,3 +230,35 @@ def test_resume_accepted_proof_and_verified_editor_result(database_url: str) -> 
         ).json()
         assert comparison["possible_remover"] == "Jo Bell"
         assert resumed.get("/api/attempt/evidence/E09").status_code == 404
+
+
+def test_public_origin_and_readiness_check_the_pinned_release(database_url, tmp_path):
+    (tmp_path / "assets").mkdir()
+    (tmp_path / "index.html").write_text("Case file", encoding="utf-8")
+    app = create_preview_app(
+        tmp_path,
+        database_url=database_url,
+        public_origin="https://Playtest.example:443/",
+    )
+    with TestClient(app, base_url="http://playtest.example") as client:
+        assert client.get("/health/ready").json() == {"status": "ok"}
+        assert (
+            client.post(
+                "/api/session", headers={"Origin": "http://playtest.example"}
+            ).status_code
+            == 403
+        )
+        assert (
+            client.post(
+                "/api/session", headers={"Origin": "https://playtest.example"}
+            ).status_code
+            == 204
+        )
+        assert (
+            client.get("/health/live", headers={"Host": "example.org"}).status_code
+            == 400
+        )
+        with connect(database_url) as db:
+            db.execute("UPDATE case_release SET definition = '{}'::jsonb")
+        assert client.get("/health/ready").status_code == 503
+        assert client.get("/health/live").status_code == 200

@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
@@ -13,7 +14,11 @@ class Liveness(BaseModel):
     status: Literal["ok"]
 
 
-def create_app(frontend_dist: Path = FRONTEND_DIST) -> FastAPI:
+def create_app(
+    frontend_dist: Path = FRONTEND_DIST,
+    *,
+    check_store: Callable[[], bool] | None = None,
+) -> FastAPI:
     app = FastAPI(
         title="Archive of Small Alibis",
         docs_url=None,
@@ -26,6 +31,12 @@ def create_app(frontend_dist: Path = FRONTEND_DIST) -> FastAPI:
 
     @app.get("/health/live")
     def liveness() -> Liveness:
+        return Liveness(status="ok")
+
+    @app.get("/health/ready")
+    def readiness() -> Liveness:
+        if not frontend_built or (check_store is not None and not check_store()):
+            raise HTTPException(503, "The game is not ready.")
         return Liveness(status="ok")
 
     @app.get("/", response_class=FileResponse)

@@ -3,6 +3,7 @@
 from dataclasses import asdict, replace
 from os import getenv
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -199,9 +200,11 @@ def _set_session_cookie(response: Response, token: str) -> None:
 
 
 def _require_origin(request: Request) -> None:
-    if request.method not in {"GET", "HEAD"} and request.headers.get("origin") != str(
-        request.base_url
-    ).rstrip("/"):
+    expected = request.app.state.public_origin or str(request.base_url).rstrip("/")
+    if (
+        request.method not in {"GET", "HEAD"}
+        and request.headers.get("origin") != expected
+    ):
         raise HTTPException(403, "This request must come from the case file.")
 
 
@@ -321,12 +324,35 @@ def create_preview_app(
     translator: TranslationProvider | None = None,
     witness_renderer: WitnessRenderer | None = None,
     database_url: str | None = None,
+    public_origin: str | None = None,
 ):
-    app = create_app(frontend_dist)
-    app.add_middleware(
-        TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"]
-    )
+    hosts = ["127.0.0.1", "localhost", "testserver"]
+    if public_origin:
+        origin = urlsplit(public_origin)
+        if (
+            origin.scheme != "https"
+            or not origin.hostname
+            or "*" in origin.hostname
+            or origin.username is not None
+            or origin.path not in ("", "/")
+            or origin.query
+            or origin.fragment
+        ):
+            raise ValueError("ALIBIS_PUBLIC_ORIGIN must be a single HTTPS origin.")
+        if not database_url:
+            raise ValueError("A public origin requires PostgreSQL saves.")
+        port = origin.port
+        public_origin = f"https://{origin.hostname}"
+        if port not in (None, 443):
+            public_origin += f":{port}"
+        hosts = [origin.hostname]
     store = PostgresStore(database_url) if database_url else PreviewStore()
+    app = create_app(
+        frontend_dist,
+        check_store=store.ready if isinstance(store, PostgresStore) else None,
+    )
+    app.state.public_origin = public_origin
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
     provider_limits = ProviderLimits()
     api = APIRouter(prefix="/api", dependencies=[Depends(_require_origin)])
 
@@ -745,5 +771,6 @@ groq_api_key = getenv("GROQ_API_KEY", "").strip()
 app = create_preview_app(
     translator=GroqTranslationProvider(groq_api_key) if groq_api_key else None,
     database_url=getenv("ALIBIS_DATABASE_URL"),
+    public_origin=getenv("ALIBIS_PUBLIC_ORIGIN"),
     witness_renderer=GroqWitnessRenderer(groq_api_key) if groq_api_key else None,
 )

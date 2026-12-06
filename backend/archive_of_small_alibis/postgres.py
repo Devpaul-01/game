@@ -6,7 +6,7 @@ from json import dumps
 from secrets import token_urlsafe
 
 from fastapi import HTTPException
-from psycopg import connect
+from psycopg import Error, connect
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import TypeAdapter
@@ -33,17 +33,28 @@ class PostgresStore:
                    VALUES (%s, %s, %s) ON CONFLICT DO NOTHING""",
                 (EMPTY_CASE.case_id, EMPTY_CASE.version, Jsonb(definition)),
             )
-            pinned = db.execute(
-                "SELECT definition FROM case_release WHERE case_id = %s AND version = %s",
-                (EMPTY_CASE.case_id, EMPTY_CASE.version),
-            ).fetchone()
-            if pinned is None or pinned["definition"] != definition:
+            self._definition = definition
+            if not self._release_matches(db):
                 raise RuntimeError(
                     "The database case release does not match the installed evaluator."
                 )
 
     def _connect(self):
         return connect(self._dsn, row_factory=dict_row, connect_timeout=5)
+
+    def _release_matches(self, db) -> bool:
+        pinned = db.execute(
+            "SELECT definition FROM case_release WHERE case_id = %s AND version = %s",
+            (EMPTY_CASE.case_id, EMPTY_CASE.version),
+        ).fetchone()
+        return pinned is not None and pinned["definition"] == self._definition
+
+    def ready(self) -> bool:
+        try:
+            with self._connect() as db:
+                return self._release_matches(db)
+        except Error:
+            return False
 
     def issue(self, token: str | None) -> str:
         with self._connect() as db:
