@@ -159,4 +159,14 @@ test("a supported proof unlocks reproducible, spoiler-gated evidence experiments
   await page.getByRole("button", { name: "Ambiguity editor" }).click();
   await expect(current.getByText(unique, { exact: true })).toBeVisible();
   await expect(selection.getByRole("checkbox", { name: "Courier inventory recording" })).not.toBeChecked();
+
+  await page.getByRole("button", { name: "Case review", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "What you proved" })).toBeVisible();
+  await expect(page.getByText(/transit drawer/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Read what actually happened" }).click();
+  const reconstruction = page.getByRole("region", { name: "What actually happened" });
+  await expect(reconstruction.getByText(/shared transit drawer/)).toBeVisible();
+  await expect(reconstruction.getByText(/noticed|noticing a crack/)).toBeVisible();
+  await page.getByRole("button", { name: "Hide reconstruction" }).click();
+  await expect(reconstruction).toHaveCount(0);
 });

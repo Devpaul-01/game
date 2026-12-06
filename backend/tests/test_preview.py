@@ -30,6 +30,9 @@ def test_preview_checks_session_origin_and_discovery() -> None:
         assert [clue["id"] for clue in start["evidence"]] == ["E01"]
         assert [lead["id"] for lead in start["leads"]] == ["entrance"]
         assert client.get("/api/attempt/proof").status_code == 404
+        reconstruction = client.get("/api/attempt/reconstruction")
+        assert reconstruction.status_code == 404
+        assert "drawer" not in reconstruction.text
         assert client.get("/api/attempt/evidence/E09").status_code == 404
         assert client.post("/api/attempt/start").json()["id"] == start["id"]
 

@@ -48,6 +48,7 @@ from .mystery.cases.empty_case.investigation import (
     start_attempt,
 )
 from .mystery.cases.empty_case.proof import Verdict, VerdictStatus
+from .mystery.cases.empty_case.reconstruction import RECONSTRUCTION
 from .mystery.cases.empty_case.release import EMPTY_CASE, Evidence
 from .mystery.cases.empty_case.translation import (
     MAX_PROSE,
@@ -380,6 +381,13 @@ def create_preview_app(
                     404, "There is no accepted proof for this investigation."
                 )
             return accepted
+
+    @api.get("/attempt/reconstruction")
+    def reconstruction(request: Request):
+        with store.session(request.cookies.get(COOKIE)) as session:
+            if _active(session).accepted_proof is None:
+                raise HTTPException(404, "Solve the case to open the reconstruction.")
+            return RECONSTRUCTION
 
     @api.post("/attempt/editor")
     def open_editor(command: AttemptRequest, request: Request):

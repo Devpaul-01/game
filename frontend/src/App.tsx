@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { ApiError, command, names, request, send } from "./api";
 import type { Attempt, CaseFile, Claim, Draft, EvidenceCard, Verdict, Witness } from "./api";
+import { CaseReconstruction } from "./CaseReconstruction";
 import { AmbiguityEditor } from "./AmbiguityEditor";
 import { RecordCard } from "./RecordCard";
 import { ProofBuilder } from "./ProofBuilder";
@@ -256,6 +257,7 @@ export default function App() {
               <ul>{claim.sources.map((id) => <li key={id}>{attempt.evidence.find((item) => item.id === id)?.title}</li>)}</ul>
             </li>)}
           </ol>
+          <CaseReconstruction />
         </section>}
       </>}
     </main>
