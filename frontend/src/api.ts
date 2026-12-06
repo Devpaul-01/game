@@ -18,12 +18,23 @@ export type Witness = {
   statements: { text: string; question: string | null }[];
 };
 
+export type TimelineEntry = {
+  id: string;
+  kind: "record" | "witness claim";
+  time: string;
+  certainty: string;
+  source: string;
+  text: string;
+  evidence: string | null;
+};
+
 export type Attempt = {
   id: string;
   case_version: number;
   solved: boolean;
   hints: { level: number; text: string }[];
   can_request_hint: boolean;
+  timeline: TimelineEntry[];
   leads: Lead[];
   evidence: EvidenceRef[];
   witnesses: Witness[];

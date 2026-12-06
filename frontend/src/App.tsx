@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { ApiError, command, names, request, send } from "./api";
 import type { Attempt, CaseFile, Claim, Draft, EvidenceCard, Verdict, Witness } from "./api";
+import { CaseTimeline } from "./CaseTimeline";
 import { InvestigationHints } from "./InvestigationHints";
 import { CaseReconstruction } from "./CaseReconstruction";
 import { AmbiguityEditor } from "./AmbiguityEditor";
@@ -10,7 +11,7 @@ import { RecordCard } from "./RecordCard";
 import { ProofBuilder } from "./ProofBuilder";
 import { ProseTranslation } from "./ProseTranslation";
 
-type Page = "file" | "leads" | "evidence" | "accusation" | "review" | "editor" | "hints";
+type Page = "file" | "leads" | "evidence" | "accusation" | "review" | "editor" | "hints" | "timeline";
 
 const feedback: Record<string, string> = {
   no_claims: "Add a claim that supports your accusation.",
@@ -181,8 +182,10 @@ export default function App() {
             : <button aria-current={page === "accusation" ? "page" : undefined} onClick={() => tab("accusation")}>Accusation</button>}
           {attempt.solved && <button aria-current={page === "editor" ? "page" : undefined}
             onClick={() => tab("editor")}>Ambiguity editor</button>}
+          <button aria-current={page === "timeline" ? "page" : undefined} onClick={() => tab("timeline")}>Timeline</button>
           <button aria-current={page === "hints" ? "page" : undefined} onClick={() => tab("hints")}>Hints</button>
         </nav>
+        {page === "timeline" && <CaseTimeline attempt={attempt} />}
         {page === "hints" && <InvestigationHints attempt={attempt} pending={pending} onRequest={() => void perform(async () => {
           setAttempt(await send<Attempt>("/attempt/hints", { ...command(attempt), received: attempt.hints.length }));
         })} />}

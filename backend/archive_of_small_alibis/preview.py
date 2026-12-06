@@ -47,6 +47,7 @@ from .mystery.cases.empty_case.investigation import (
 from .mystery.cases.empty_case.proof import Verdict, VerdictStatus
 from .mystery.cases.empty_case.reconstruction import RECONSTRUCTION
 from .mystery.cases.empty_case.release import EMPTY_CASE, Evidence
+from .mystery.cases.empty_case.timeline import timeline
 from .mystery.cases.empty_case.translation import (
     MAX_PROSE,
     Translation,
@@ -167,6 +168,7 @@ def _attempt_view(attempt: Attempt) -> dict:
         "case_version": EMPTY_CASE.version,
         "solved": attempt.accepted_proof is not None,
         "hints": attempt.hints,
+        "timeline": timeline(attempt),
         "can_request_hint": attempt.accepted_proof is None
         and next_hint(attempt.discovered, len(attempt.hints)) is not None,
         "leads": [

@@ -102,3 +102,8 @@ main { width: min(72rem, calc(100% - 2.5rem)); margin-inline: auto; padding-bloc
 .history-comparison th, .history-comparison td { padding: 0.5rem; border-bottom: 1px solid var(--border); vertical-align: top; }
 
 .restart-investigation { margin-top: 1.5rem; }
+
+.timeline-list { list-style: none; padding: 0; margin: 0; }
+.timeline-list li { border-bottom: 1px solid var(--border); padding-block: 0.65rem; }
+.timeline-list li:last-child { border-bottom: 0; }
+.timeline-list h4 { margin: 0; }

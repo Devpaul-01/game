@@ -1,6 +1,6 @@
 # Archive of Small Alibis
 
-The local preview serves the investigation desk, evidence, prepared interviews, structured accusations, accepted proof review, and the ambiguity editor from a single FastAPI origin. Progress is isolated by browser profile. Configure PostgreSQL to keep supported progress across app restarts. [Product requirements](PRD.md) · [Architecture](ARCHITECTURE.md)
+The local preview serves the investigation desk, evidence, prepared interviews, a sourced timeline, authored hints, structured accusations, accepted proof review, and the ambiguity editor from a single FastAPI origin. Progress is isolated by browser profile. Configure PostgreSQL to keep supported progress across app restarts. [Product requirements](PRD.md) · [Architecture](ARCHITECTURE.md)
 
 ## Mystery verification
 
@@ -35,7 +35,7 @@ Open <http://127.0.0.1:8000/>. The same server answers <http://127.0.0.1:8000/he
 
 ## PostgreSQL saves
 
-The preview uses in-memory saves by default. To test durable saves, apply the first migration to an empty PostgreSQL database, set `ALIBIS_DATABASE_URL` to its connection string, and start the preview. The app pins the case release on startup. It persists discoveries, prepared replies, the accepted proof, and editor state. Confirmed restart starts a new attempt and retains the previous attempt separately.
+The preview uses in-memory saves by default. To test durable saves, apply the first migration to an empty PostgreSQL database, set `ALIBIS_DATABASE_URL` to its connection string, and start the preview. The app pins the case release on startup. It persists discoveries, prepared replies, received hints, the accepted proof, and editor state. Confirmed restart starts a new attempt and retains the previous attempt separately.
 
 ```sh
 psql --set=ON_ERROR_STOP=1 --file=backend/migrations/001_browser_saves.sql
