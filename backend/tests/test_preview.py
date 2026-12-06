@@ -1,11 +1,13 @@
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
+from psycopg.errors import QueryCanceled
 
 from archive_of_small_alibis.mystery.cases.empty_case.translation import (
     TranslationRequest,
 )
 from archive_of_small_alibis.preview import create_preview_app
+from archive_of_small_alibis.sessions import PreviewStore
 
 ORIGIN = "https://testserver"
 
@@ -179,3 +181,22 @@ def test_solver_overload_still_validates_accusation_claims() -> None:
         assert submit("6:12", ["E02"]).json()["gap"] == "unavailable_citations"
         assert submit("6:12", ["E01"]).json()["status"] == "inconclusive"
         assert client.get("/api/attempt/proof").status_code == 404
+
+
+def test_save_failure_logs_only_the_database_error_code(monkeypatch, caplog) -> None:
+    def unavailable(*_):
+        raise QueryCanceled("private query details")
+
+    with TestClient(
+        create_preview_app(), base_url=ORIGIN, headers={"Origin": ORIGIN}
+    ) as client:
+        with monkeypatch.context() as patch:
+            patch.setattr(PreviewStore, "issue", unavailable)
+            response = client.post("/api/session")
+        assert response.status_code == 503
+        assert response.json() == {
+            "detail": "The save is unavailable. Try again in a moment."
+        }
+        assert "QueryCanceled, SQLSTATE 57014" in caplog.text
+        assert "private query details" not in caplog.text
+        assert client.post("/api/session").status_code == 204

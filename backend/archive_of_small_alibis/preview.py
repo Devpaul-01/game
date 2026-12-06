@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager
 from dataclasses import asdict, replace
+from logging import getLogger
 from os import getenv
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
@@ -74,6 +75,8 @@ from .mystery.cases.empty_case.witness_dialogue import (
 from .postgres import PostgresStore
 from .sessions import SESSION_AGE, PreviewStore, ProviderLimits, Session
 from .solver_workers import SolverWorkers
+
+logger = getLogger("uvicorn.error")
 
 COOKIE = "__Host-small-alibis"
 
@@ -378,6 +381,11 @@ def create_preview_app(
 
     @app.exception_handler(DatabaseError)
     async def save_unavailable(request: Request, error: DatabaseError):
+        logger.warning(
+            "PostgreSQL request failed (%s, SQLSTATE %s)",
+            type(error).__name__,
+            error.sqlstate or "unavailable",
+        )
         return JSONResponse(
             status_code=503,
             content={"detail": "The save is unavailable. Try again in a moment."},
