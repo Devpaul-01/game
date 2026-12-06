@@ -73,22 +73,28 @@ class EmptyCaseSolver:
     """Compile the v1 release. Each instance belongs to one verification operation."""
 
     def __init__(self) -> None:
-        self.remover = z3.BitVec("remover", PERSON_BITS)
-        self.removal_tick = z3.BitVec("removal_tick", TIME_BITS)
-        self.access = z3.BitVec("access", 1)
-        self.drawer_tick = z3.BitVec("drawer_tick", TIME_BITS)
-        self.incident_photographer = z3.BitVec("incident_photographer", PERSON_BITS)
+        self._context = z3.Context()
+        self.remover = z3.BitVec("remover", PERSON_BITS, ctx=self._context)
+        self.removal_tick = z3.BitVec("removal_tick", TIME_BITS, ctx=self._context)
+        self.access = z3.BitVec("access", 1, ctx=self._context)
+        self.drawer_tick = z3.BitVec("drawer_tick", TIME_BITS, ctx=self._context)
+        self.incident_photographer = z3.BitVec(
+            "incident_photographer", PERSON_BITS, ctx=self._context
+        )
         self.positions = {
             person: {
-                tick: z3.BitVec(f"position_{person.value}_{tick}", LOCATION_BITS)
+                tick: z3.BitVec(
+                    f"position_{person.value}_{tick}", LOCATION_BITS, ctx=self._context
+                )
                 for tick in TICKS
             }
             for person in Person
         }
         self.door_openers = {
-            tick: z3.BitVec(f"door_opener_{tick}", PERSON_BITS) for tick in TICKS
+            tick: z3.BitVec(f"door_opener_{tick}", PERSON_BITS, ctx=self._context)
+            for tick in TICKS
         }
-        self._solver = z3.SolverFor("QF_BV")
+        self._solver = z3.SolverFor("QF_BV", ctx=self._context)
         self._solver.add(*self._world_rules())
         self._sources = self._source_rules()
 
@@ -115,7 +121,7 @@ class EmptyCaseSolver:
             labels = {}
             if include_support:
                 for source in ordered_sources:
-                    label = z3.Bool(f"evidence_{source}")
+                    label = z3.Bool(f"evidence_{source}", ctx=self._context)
                     labels[label] = source
                     self._solver.assert_and_track(self._sources[source], label)
             else:
@@ -161,7 +167,9 @@ class EmptyCaseSolver:
             ),
             _includes(self.incident_photographer, (*people, NO_PERSON)),
         ]
-        origin, destination = z3.BitVecs("origin destination", LOCATION_BITS)
+        origin, destination = z3.BitVecs(
+            "origin destination", LOCATION_BITS, ctx=self._context
+        )
         valid_movement = z3.Or(
             origin == destination,
             *(_crosses(origin, destination, *link) for link in LINKS),
@@ -169,8 +177,8 @@ class EmptyCaseSolver:
         uses_public_door = _crosses(origin, destination, *PUBLIC_ENTRY)
         removal_site = z3.If(
             self.access == Access.HATCH,
-            z3.BitVecVal(Location.HANDLING_RECESS, LOCATION_BITS),
-            z3.BitVecVal(Location.GALLERY, LOCATION_BITS),
+            z3.BitVecVal(Location.HANDLING_RECESS, LOCATION_BITS, ctx=self._context),
+            z3.BitVecVal(Location.GALLERY, LOCATION_BITS, ctx=self._context),
         )
         for tick in TICKS:
             opener = self.door_openers[tick]
@@ -219,7 +227,7 @@ class EmptyCaseSolver:
         return {
             Evidence.PUBLIC_DOOR_LOG: self._proposition(PublicDoorOpening(DOOR_LOG)),
             # The diagram describes fixed geography and supplies no timed observation.
-            Evidence.ROUTE_DIAGRAM: z3.BoolVal(True),
+            Evidence.ROUTE_DIAGRAM: z3.BoolVal(True, ctx=self._context),
             Evidence.VISITOR_PHOTO: z3.And(
                 self.removal_tick > VISITOR_PHOTO,
                 self.positions[Person.VISITOR][VISITOR_PHOTO] == Location.GALLERY,
@@ -332,7 +340,7 @@ class EmptyCaseSolver:
                 for place in track
             )
         ):
-            return [z3.BoolVal(False)]
+            return [z3.BoolVal(False, ctx=self._context)]
         return [
             self.remover == history.remover,
             self.removal_tick == history.removal_tick,

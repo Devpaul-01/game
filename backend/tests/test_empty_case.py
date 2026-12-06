@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 
 import pytest
@@ -67,6 +68,19 @@ def test_full_case_admits_canonical_history_and_excludes_any_other_remover(
     assert later.status is Status.SAT
     assert later.history is not None and later.history.removal_tick == 27
     assert solver.search(FULL, ExactHistory(later.history)).status is Status.SAT
+
+
+def test_independent_verifications_can_run_in_parallel() -> None:
+    def check_history(sources: frozenset[Evidence]) -> Status:
+        return (
+            EmptyCaseSolver().search(sources, ExactHistory(EMPTY_CASE.canonical)).status
+        )
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert list(pool.map(check_history, (FULL, NO_LOADING_RECORDS))) == [
+            Status.SAT,
+            Status.SAT,
+        ]
 
 
 @pytest.mark.parametrize(
