@@ -88,3 +88,5 @@ Install Playwright's Chromium once and run the browser suite against the preview
 npm --prefix frontend exec -- playwright install chromium
 npm --prefix frontend run test:e2e
 ```
+
+Run the same Chromium suite against local HTTPS by setting `ALIBIS_DATABASE_URL` to a migrated test database and `ALIBIS_E2E_TLS_CERT` and `ALIBIS_E2E_TLS_KEY` to local PEM files. Use a test certificate for `127.0.0.1`. Playwright starts the app in public-origin mode and accepts the test certificate for this run. The suite then includes the secure save-cookie and foreign-origin checks.

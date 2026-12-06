@@ -18,7 +18,7 @@ async function submitProof(page: Page) {
   return response.json();
 }
 
-test("both opening leads are available and accepted work resumes in its browser", async ({ page, browser }) => {
+test("both opening leads are available and accepted work resumes in its browser", async ({ page, browser, ignoreHTTPSErrors }) => {
   await start(page);
   await expect(page.getByRole("button", { name: "Inspect Gallery entrance" })).toBeVisible();
   const interview = page.getByRole("button", { name: "Interview Mara Vale" });
@@ -40,7 +40,7 @@ test("both opening leads are available and accepted work resumes in its browser"
   await page.getByRole("button", { name: "Interview Mara Vale" }).click();
   await expect(page.getByText(/I stepped away before the closing round/)).toBeVisible();
 
-  const isolated = await browser.newContext({ baseURL: new URL(page.url()).origin });
+  const isolated = await browser.newContext({ baseURL: new URL(page.url()).origin, ignoreHTTPSErrors });
   try {
     const fresh = await isolated.newPage();
     await start(fresh);
