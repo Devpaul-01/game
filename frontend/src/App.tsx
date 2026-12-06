@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { ApiError, command, names, request, send } from "./api";
 import type { Attempt, CaseFile, Claim, Draft, EvidenceCard, Witness } from "./api";
+import { LiveInterview } from "./LiveInterview";
 import { Notebook } from "./Notebook";
 import { CaseTimeline } from "./CaseTimeline";
 import { InvestigationHints } from "./InvestigationHints";
@@ -13,10 +14,11 @@ import { AccusationPanel } from "./AccusationPanel";
 
 type Page = "file" | "leads" | "evidence" | "accusation" | "review" | "editor" | "hints" | "timeline" | "notebook";
 
-function Interview({ witness, attempt, pending, onTurn }: {
+function Interview({ witness, attempt, pending, onTurn, onAnswer }: {
   witness: Witness;
   attempt: Attempt;
   pending: boolean;
+  onAnswer: (attempt: Attempt) => void;
   onTurn: (input: { topic: string } | { evidence: string }) => void;
 }) {
   const [source, setSource] = useState("");
@@ -24,7 +26,8 @@ function Interview({ witness, attempt, pending, onTurn }: {
     <p className="source">{witness.role}</p>
     <h3 id="witness-title">{witness.name}</h3>
     <div className="transcript" aria-label="Interview transcript" aria-live="polite">
-      {witness.statements.map((statement, index) => <div className="statement" key={index}>
+      {witness.statements.map((statement) => <div className="statement" key={statement.id}>
+        <p className="source">{statement.question ? (statement.mode === "live" ? "Live reply" : "Prepared reply") : "Opening account"}</p>
         {statement.question && <p className="question">{statement.question}</p>}
         <p>{statement.text}</p>
       </div>)}
@@ -42,6 +45,7 @@ function Interview({ witness, attempt, pending, onTurn }: {
       </label>
       <button disabled={!source || pending}>Present evidence</button>
     </form>
+    <LiveInterview attempt={attempt} witness={witness} busy={pending} onAnswer={onAnswer} />
   </section>;
 }
 
@@ -203,6 +207,7 @@ export default function App() {
                 onClick={() => selectWitness(candidate.id)}>{`Interview ${candidate.name}`}</button>)}
             </div>
             {witness && <Interview key={witness.id} witness={witness} attempt={attempt} pending={pending}
+              onAnswer={(updated) => setAttempt((current) => current?.id === updated.id ? updated : current)}
               onTurn={(input) => void perform(async () => {
                 setAttempt(await send<Attempt>(`/attempt/interviews/${witness.id}/turns`, { ...command(attempt), ...input }));
               })} />}

@@ -15,7 +15,7 @@ export type Witness = {
   name: string;
   role: string;
   topics: Topic[];
-  statements: { id: string; text: string; question: string | null }[];
+  statements: { id: string; text: string; question: string | null; mode: "live" | "prepared" }[];
 };
 
 export type TimelineEntry = {
