@@ -313,3 +313,23 @@ def test_postgres_dispatch_limits_are_shared_and_leases_expire(database_url):
     assert fifth is not None
     second.finish_dispatch(third)
     assert reserve(PostgresStore(database_url), token_b) is None
+
+
+def test_postgres_pool_reuses_connections_and_rolls_back_failed_writes(database_url):
+    store = PostgresStore(database_url)
+    store.open()
+    try:
+        connections = set()
+        for _ in range(4):
+            with store._connect() as db:
+                connections.add(db.info.backend_pid)
+        assert len(connections) <= 2
+        with (
+            pytest.raises(RuntimeError, match="interrupted write"),
+            store._connect() as db,
+        ):
+            db.execute("UPDATE case_release SET definition = '{}'::jsonb")
+            raise RuntimeError("interrupted write")
+        assert store.ready()
+    finally:
+        store.close()

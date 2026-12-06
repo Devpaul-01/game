@@ -361,20 +361,26 @@ def create_preview_app(
 
     @asynccontextmanager
     async def lifespan(app):
-        workers = SolverWorkers()
+        workers = SolverWorkers() if public_origin else None
         try:
-            await to_thread(
-                workers.warm_up, warm_solver, submit_accusation, run_analysis
-            )
-            app.state.solver_workers = workers
+            if isinstance(store, PostgresStore):
+                await to_thread(store.open)
+            if workers is not None:
+                await to_thread(
+                    workers.warm_up, warm_solver, submit_accusation, run_analysis
+                )
+                app.state.solver_workers = workers
             yield
         finally:
-            workers.close()
+            if workers is not None:
+                workers.close()
+            if isinstance(store, PostgresStore):
+                await to_thread(store.close)
 
     app = create_app(
         frontend_dist,
         check_store=store.ready if isinstance(store, PostgresStore) else None,
-        lifespan=lifespan if public_origin else None,
+        lifespan=lifespan if database_url else None,
     )
     app.state.public_origin = public_origin
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)

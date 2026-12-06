@@ -10,6 +10,7 @@ from fastapi import HTTPException
 from psycopg import Error, connect
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+from psycopg_pool import ConnectionPool
 from pydantic import TypeAdapter
 
 from .editor.experiments import Experiment
@@ -26,6 +27,7 @@ class PostgresStore:
 
     def __init__(self, dsn: str) -> None:
         self._dsn = dsn
+        self._pool: ConnectionPool | None = None
         definition = TypeAdapter(CaseRelease).dump_python(EMPTY_CASE, mode="json")
         definition["evidence"] = sorted(definition["evidence"])
         with self._connect() as db:
@@ -40,7 +42,34 @@ class PostgresStore:
                     "The database case release does not match the installed evaluator."
                 )
 
+    def open(self) -> None:
+        pool = ConnectionPool(
+            self._dsn,
+            kwargs={
+                "row_factory": dict_row,
+                "connect_timeout": 5,
+                "prepare_threshold": None,
+            },
+            min_size=2,
+            max_size=10,
+            timeout=5,
+            open=False,
+        )
+        try:
+            pool.open(wait=True, timeout=15)
+        except BaseException:
+            pool.close()
+            raise
+        self._pool = pool
+
+    def close(self) -> None:
+        if self._pool is not None:
+            self._pool.close()
+            self._pool = None
+
     def _connect(self):
+        if self._pool is not None:
+            return self._pool.connection()
         return connect(self._dsn, row_factory=dict_row, connect_timeout=5)
 
     def _release_matches(self, db) -> bool:

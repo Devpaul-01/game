@@ -43,7 +43,7 @@ psql --set=ON_ERROR_STOP=1 --file=backend/migrations/002_provider_dispatches.sql
 psql --set=ON_ERROR_STOP=1 --file=backend/migrations/003_private_game_tables.sql
 ```
 
-Configure `psql` to connect to the same database as the app. On an existing database, apply each pending migration in order. Connect the app with the backend-only role that owns the game tables. The private table migration enables row-level security and removes table grants for `PUBLIC` and any Supabase API roles present. Groq capacity is shared across app instances when PostgreSQL is configured. Use a separate test database for integration checks. Set `ALIBIS_TEST_DATABASE_URL` to its connection string, then run `pytest` through uv as below. The tests apply the migration in temporary schemas and exercise resume across fresh app instances.
+Configure `psql` to connect to the same database as the app. On an existing database, apply each pending migration in order. Connect the app with the backend-only role that owns the game tables. The private table migration enables row-level security and removes table grants for `PUBLIC` and any Supabase API roles present. Each app process keeps a pool of two to ten PostgreSQL connections while it runs. Include that maximum per process in the database connection budget. Groq capacity is shared across app instances when PostgreSQL is configured. Use a separate test database for integration checks. Set `ALIBIS_TEST_DATABASE_URL` to its connection string, then run `pytest` through uv as below. The tests apply the migration in temporary schemas and exercise resume across fresh app instances.
 
 ### Save restore rehearsal
 
