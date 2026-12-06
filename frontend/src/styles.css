@@ -91,3 +91,12 @@ main { width: min(72rem, calc(100% - 2.5rem)); margin-inline: auto; padding-bloc
 .prose-translation textarea { width: 100%; resize: vertical; border: 1px solid var(--border); background: #fffdfa; padding: 0.4rem 0.55rem; }
 .consent { margin-block: 0.6rem; }
 .translation-result { margin-block: 0.75rem; }
+.experiment-sources { list-style: none; margin: 0.5rem 0 1rem; padding: 0; }
+.experiment-sources li { display: grid; justify-items: start; gap: 0.25rem; padding: 0.65rem 0; border-bottom: 1px solid var(--border); }
+.experiment-sources button { font-size: 0.86rem; }
+.experiment-detail { margin-top: 1rem; padding-top: 0.5rem; border-top: 1px solid var(--border); }
+.experiment-detail h4 { margin: 0.55rem 0; }
+.experiment-detail summary { cursor: pointer; }
+.experiment-detail details { margin-block: 0.55rem; }
+.history-comparison { width: 100%; border-collapse: collapse; text-align: left; }
+.history-comparison th, .history-comparison td { padding: 0.5rem; border-bottom: 1px solid var(--border); vertical-align: top; }

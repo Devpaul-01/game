@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 
 import { ApiError, command, names, request, send } from "./api";
 import type { Attempt, CaseFile, Claim, Draft, EvidenceCard, Verdict, Witness } from "./api";
+import { AmbiguityEditor } from "./AmbiguityEditor";
+import { RecordCard } from "./RecordCard";
 import { ProofBuilder } from "./ProofBuilder";
 import { ProseTranslation } from "./ProseTranslation";
 
-type Page = "file" | "leads" | "evidence" | "accusation" | "review";
+type Page = "file" | "leads" | "evidence" | "accusation" | "review" | "editor";
 
 const feedback: Record<string, string> = {
   no_claims: "Add a claim that supports your accusation.",
@@ -17,18 +19,6 @@ const feedback: Record<string, string> = {
   claims_do_not_identify: "The claims leave a gap in the identification.",
   evidence_does_not_identify: "The cited evidence leaves a gap in the identification.",
 };
-
-function RecordCard({ card }: { card: EvidenceCard }) {
-  return <article className="record">
-    <p className="source">{card.provenance}</p>
-    <h3>{card.title}</h3>
-    <dl>
-      <dt>Directly establishes</dt><dd>{card.establishes}</dd>
-      <dt>Does not establish</dt><dd>{card.limits}</dd>
-      <dt>Source transcript</dt><dd>{card.text_equivalent}</dd>
-    </dl>
-  </article>;
-}
 
 function Interview({ witness, attempt, pending, onTurn }: {
   witness: Witness;
@@ -186,6 +176,8 @@ export default function App() {
           {attempt.solved
             ? <button aria-current={page === "review" ? "page" : undefined} onClick={() => tab("review")}>Case review</button>
             : <button aria-current={page === "accusation" ? "page" : undefined} onClick={() => tab("accusation")}>Accusation</button>}
+          {attempt.solved && <button aria-current={page === "editor" ? "page" : undefined}
+            onClick={() => tab("editor")}>Ambiguity editor</button>}
         </nav>
         {page === "leads" && <div className="desk">
           <section aria-labelledby="leads-title">
@@ -254,6 +246,7 @@ export default function App() {
               }
             })} />
         </section>}
+        {page === "editor" && attempt.solved && <AmbiguityEditor attempt={attempt} />}
         {page === "review" && review && <section className="content-column">
           <h2>What you proved</h2>
           <p>{review.suspect && names[review.suspect]} removed the miniature.</p>

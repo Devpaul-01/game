@@ -51,7 +51,7 @@ test("both opening leads are available and accepted work resumes in its browser"
   }
 });
 
-test("a structured proof closes the case only on explicit submission", async ({ page }) => {
+test("a supported proof unlocks reproducible, spoiler-gated evidence experiments", async ({ page }) => {
   await start(page);
   for (const lead of [
     "Gallery entrance", "Display housing", "Gallery incident packet", "Lobby desk",
@@ -96,4 +96,67 @@ test("a structured proof closes the case only on explicit submission", async ({ 
   await expect(page.getByText("Elias Reed removed the miniature.")).toBeVisible();
   await expect(page.getByText("Loading-bay camera record")).toBeVisible();
   await expect(page.getByText("Courier inventory recording")).toHaveCount(0);
+
+
+  await page.getByRole("button", { name: "Ambiguity editor" }).click();
+  const selection = page.getByRole("region", { name: "Evidence selection" });
+  const current = page.getByRole("region", { name: "Current result" });
+  const bay = selection.getByRole("checkbox", { name: "Loading-bay camera record" });
+  const courier = selection.getByRole("checkbox", { name: "Unopened source 9" });
+  const unique = "The original remover is still the only possibility.";
+  const alternative = "A different remover fits the retained evidence.";
+  const run = async (outcome: string) => {
+    await selection.getByRole("button", { name: "Run experiment" }).click();
+    await expect(current.getByText(outcome, { exact: true })).toBeVisible();
+  };
+
+  await expect(bay).toBeChecked();
+  await expect(courier).toBeChecked();
+  await expect(selection.getByText("Used in your proof")).toHaveCount(6);
+  await expect(page.getByText("Courier inventory recording")).toHaveCount(0);
+  await run(unique);
+  await bay.click();
+  await expect(bay).not.toBeChecked();
+  await expect(current.getByText("Run the experiment to analyze this selection.")).toBeVisible();
+  await run(unique);
+  await bay.click();
+  await expect(bay).toBeChecked();
+  await courier.click();
+  await expect(courier).not.toBeChecked();
+  await run(unique);
+  await bay.click();
+  await expect(bay).not.toBeChecked();
+  await run(alternative);
+  await expect(current.getByText("Jo Bell")).toHaveCount(0);
+  await current.getByRole("button", { name: "Show why" }).click();
+  await expect(current.getByRole("region", { name: "Analysis explanation" })).toBeVisible();
+  await expect(current.getByText("Jo Bell")).toHaveCount(0);
+  await expect(page.getByText("Courier inventory recording")).toHaveCount(0);
+  await current.getByRole("button", { name: "Compare histories" }).click();
+  await expect(current.getByRole("cell", { name: "Jo Bell" })).toBeVisible();
+  await expect(current.getByRole("columnheader", { name: "What could have happened" })).toBeVisible();
+  await expect(current.getByRole("rowheader", { name: /whereabouts/ })).toBeVisible();
+
+  await courier.click();
+  await expect(courier).toBeChecked();
+  await run(unique);
+  const saved = page.getByRole("region", { name: "Previous results" }).locator("details").filter({ hasText: "Run 4" });
+  await saved.getByText("Run 4", { exact: true }).click();
+  await saved.getByRole("button", { name: "Show why" }).click();
+  await expect(saved.getByRole("listitem").filter({ hasText: /Unopened source 9.*Set aside/ })).toBeVisible();
+  await courier.click();
+  await expect(courier).not.toBeChecked();
+  await bay.click();
+  await expect(bay).toBeChecked();
+  await run(unique);
+
+  await selection.getByRole("button", { name: "Open Unopened source 9" }).click();
+  await expect(page.getByRole("region", { name: "Editor evidence card" })
+    .getByRole("heading", { name: "Courier inventory recording" })).toBeVisible();
+  expect((await page.request.get("/api/attempt/evidence/E09")).status()).toBe(404);
+  await page.reload();
+  await page.getByRole("button", { name: "Review Case", exact: true }).click();
+  await page.getByRole("button", { name: "Ambiguity editor" }).click();
+  await expect(current.getByText(unique, { exact: true })).toBeVisible();
+  await expect(selection.getByRole("checkbox", { name: "Courier inventory recording" })).not.toBeChecked();
 });

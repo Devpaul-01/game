@@ -1,6 +1,6 @@
 # Archive of Small Alibis
 
-The local preview serves the investigation desk, evidence, prepared interviews, structured accusations, and accepted proof review from a single FastAPI origin. Progress is isolated by browser profile and lasts while the preview server runs. [Product requirements](PRD.md) · [Architecture](ARCHITECTURE.md)
+The local preview serves the investigation desk, evidence, prepared interviews, structured accusations, accepted proof review, and the ambiguity editor from a single FastAPI origin. Progress is isolated by browser profile and lasts while the preview server runs. [Product requirements](PRD.md) · [Architecture](ARCHITECTURE.md)
 
 ## Mystery verification
 
@@ -12,7 +12,7 @@ The engine checks complete modeled histories with Z3. Each search takes its own 
 
 The server-side editor starts with all evidence active and binds each run to a case release, evaluator version, and selection revision. When the remover is unique, the explanation marks a set of sources that jointly rules out every other remover. The solver can find more than one sufficient set. An older result remains available by run number after a selection edit.
 
-The editor's result, explanation, comparison, and clue inspection have separate response views. Clue inspection grants visibility within that experiment. Public routes, a browser interface, and durable experiment saves are pending. [Editor architecture](ARCHITECTURE.md#7-playable-ambiguity-editor)
+The editor's result, explanation, comparison, and clue inspection have separate response views. Clue inspection grants visibility within that experiment. Open the editor from the solved case. The local preview resumes the selection, opened sources, and completed runs while the server is running. [Editor architecture](ARCHITECTURE.md#7-playable-ambiguity-editor)
 
 ## Accusation drafts
 
