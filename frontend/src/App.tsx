@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { ApiError, command, names, request, send } from "./api";
-import type { Attempt, CaseFile, Claim, Draft, EvidenceCard, Verdict, Witness } from "./api";
+import type { Attempt, CaseFile, Claim, Draft, EvidenceCard, Witness } from "./api";
 import { Notebook } from "./Notebook";
 import { CaseTimeline } from "./CaseTimeline";
 import { InvestigationHints } from "./InvestigationHints";
@@ -9,21 +9,9 @@ import { CaseReconstruction } from "./CaseReconstruction";
 import { AmbiguityEditor } from "./AmbiguityEditor";
 import { RestartInvestigation } from "./RestartInvestigation";
 import { RecordCard } from "./RecordCard";
-import { ProofBuilder } from "./ProofBuilder";
-import { ProseTranslation } from "./ProseTranslation";
+import { AccusationPanel } from "./AccusationPanel";
 
 type Page = "file" | "leads" | "evidence" | "accusation" | "review" | "editor" | "hints" | "timeline" | "notebook";
-
-const feedback: Record<string, string> = {
-  no_claims: "Add a claim that supports your accusation.",
-  missing_citations: "Attach a record to each claim.",
-  unavailable_citations: "A cited record is unavailable in this investigation.",
-  inconsistent_citations: "The cited material could not describe one consistent history.",
-  claim_not_established: "The cited record does not establish this claim.",
-  irrelevant_claim: "This claim does not help identify who removed the miniature.",
-  claims_do_not_identify: "The claims leave a gap in the identification.",
-  evidence_does_not_identify: "The cited evidence leaves a gap in the identification.",
-};
 
 function Interview({ witness, attempt, pending, onTurn }: {
   witness: Witness;
@@ -85,12 +73,9 @@ export default function App() {
   const [selectedWitness, selectWitness] = useState<string>();
   const [annotation, setAnnotation] = useState<string>();
   const [card, setCard] = useState<EvidenceCard>();
-  const [draft, setDraft] = useState<Draft>({ suspect: null, claims: [] });
-  const [prose, setProse] = useState("");
   const [review, setReview] = useState<Draft>();
   const [pending, setPending] = useState(false);
   const [problem, setProblem] = useState("");
-  const [verdict, setVerdict] = useState<Verdict>();
 
   useEffect(() => {
     let mounted = true;
@@ -241,29 +226,12 @@ export default function App() {
           </section>
           {card && <RecordCard card={card} />}
         </div>}
-        {page === "accusation" && <section className="content-column">
-          <h2>Build your accusation</h2>
-          <p>Choose a suspect and cite discovered evidence for each claim.</p>
-          <ProseTranslation attempt={attempt} prose={prose} onChange={setProse} onReview={(suggested) => {
-            setDraft(suggested);
-            setVerdict(undefined);
-          }} />
-          {verdict && verdict.status !== "supported" && <p className="message" role="status">
-            {verdict.claim_index !== null ? `Claim ${verdict.claim_index + 1}. ` : ""}
-            {verdict.status === "inconclusive"
-              ? "The solver could not finish. Your draft is ready to try again."
-              : feedback[verdict.gap ?? ""] ?? "The submitted proof left a gap."}
-          </p>}
-          <ProofBuilder draft={draft} setDraft={setDraft} evidence={attempt.evidence}
-            places={places(attempt)} pending={pending} onSubmit={() => void perform(async () => {
-              const outcome = await send<Verdict>("/attempt/accusations", { ...command(attempt), draft });
-              setVerdict(outcome);
-              if (outcome.status === "supported") {
-                setAttempt({ ...attempt, solved: true });
-                await openReview();
-              }
-            })} />
-        </section>}
+        {!attempt.solved && <AccusationPanel key={attempt.id} attempt={attempt} places={places(attempt)} hidden={page !== "accusation"}
+          onSolved={(accepted) => {
+            setAttempt((current) => current?.id === attempt.id ? { ...current, solved: true } : current);
+            setReview(accepted);
+            setPage("review");
+          }} />}
         {page === "editor" && attempt.solved && <AmbiguityEditor attempt={attempt} />}
         {page === "review" && review && <section className="content-column">
           <h2>What you proved</h2>
@@ -283,9 +251,6 @@ export default function App() {
           setAttempt(fresh);
           selectWitness(undefined);
           setCard(undefined);
-          setDraft({ suspect: null, claims: [] });
-          setProse("");
-          setVerdict(undefined);
           setPage("leads");
         })} />}
     </main>

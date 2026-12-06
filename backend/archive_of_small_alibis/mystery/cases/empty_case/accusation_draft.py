@@ -1,4 +1,6 @@
+from dataclasses import dataclass
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -82,6 +84,52 @@ class AccusationDraft(BaseModel):
 
     suspect: Staff | None
     claims: Annotated[tuple[ClaimDraft, ...], Field(max_length=12, strict=False)]
+
+
+# The working form can contain partially typed times. Translation and submission
+# continue to use the strict AccusationDraft above.
+TimeInput = Annotated[str, Field(max_length=16)]
+
+
+class FormWindow(WindowDraft):
+    after: TimeInput | None
+    by: TimeInput | None
+
+
+class FormLocation(LocationDraft):
+    start: TimeInput | None
+    end: TimeInput | None
+
+
+class FormDoor(DoorDraft):
+    time: TimeInput | None
+
+
+FormClaim = Annotated[
+    FormWindow | RosterDraft | FormLocation | FormDoor | PhotoDraft,
+    Field(discriminator="kind"),
+]
+
+
+class AccusationForm(BaseModel):
+    model_config = AccusationDraft.model_config
+
+    suspect: Staff | None = None
+    claims: Annotated[tuple[FormClaim, ...], Field(max_length=12, strict=False)] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class AccusationWork:
+    revision: int = 0
+    draft: AccusationForm = AccusationForm()
+    prose: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class Submission:
+    id: UUID
+    draft: AccusationDraft
+    verdict: Verdict
 
 
 class IncompleteAccusation(ValueError):

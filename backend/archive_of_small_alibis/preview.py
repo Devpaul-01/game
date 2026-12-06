@@ -3,7 +3,7 @@
 from dataclasses import asdict, replace
 from os import getenv
 from typing import Annotated, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from psycopg import Error as DatabaseError
@@ -23,6 +23,9 @@ from .editor.views import compare, explain, inspect_source, workspace
 from .main import FRONTEND_DIST, create_app
 from .mystery.cases.empty_case.accusation_draft import (
     AccusationDraft,
+    AccusationForm,
+    AccusationWork,
+    Submission,
     submit_accusation,
 )
 from .mystery.cases.empty_case.evidence_cards import EVIDENCE_CARDS
@@ -90,6 +93,18 @@ class NotebookRequest(AttemptRequest):
     links: tuple[Annotated[str, Field(max_length=40)], ...] = Field(max_length=20)
 
 
+class AccusationWorkRequest(AttemptRequest):
+    kind: Literal["accusation"]
+    revision: int = Field(ge=0)
+    draft: AccusationForm
+    prose: str = Field(max_length=MAX_PROSE)
+
+
+WorkRequest = Annotated[
+    NotebookRequest | AccusationWorkRequest, Field(discriminator="kind")
+]
+
+
 class InspectionRequest(AttemptRequest):
     lead: Lead
 
@@ -107,6 +122,7 @@ class InterviewRequest(AttemptRequest):
 
 class AccusationRequest(AttemptRequest):
     draft: AccusationDraft
+    submission_id: UUID | None = None
 
 
 class TranslationRequest(AttemptRequest):
@@ -176,6 +192,27 @@ def _active(session: Session, command: AttemptRequest | None = None) -> Attempt:
     return attempt
 
 
+def _verdict_view(verdict: Verdict) -> dict:
+    return {
+        "status": verdict.status,
+        "gap": verdict.gap,
+        "claim_index": verdict.claim_index,
+    }
+
+
+def _saved_verdict(attempt: Attempt, command: AccusationRequest) -> Verdict | None:
+    if command.submission_id is None:
+        return None
+    saved = next(
+        (item for item in attempt.submissions if item.id == command.submission_id), None
+    )
+    if saved is None:
+        return None
+    if saved.draft != command.draft:
+        raise HTTPException(409, "This submission ID already belongs to another draft.")
+    return saved.verdict
+
+
 def _attempt_view(attempt: Attempt) -> dict:
     return {
         "id": attempt.id,
@@ -184,6 +221,8 @@ def _attempt_view(attempt: Attempt) -> dict:
         "hints": attempt.hints,
         "timeline": timeline(attempt),
         "notes": attempt.notes,
+        "accusation_work": attempt.accusation_work,
+        "prior_verdicts": [_verdict_view(item.verdict) for item in attempt.submissions],
         "notebook_revision": attempt.notebook_revision,
         "can_request_hint": attempt.accepted_proof is None
         and next_hint(attempt.discovered, len(attempt.hints)) is not None,
@@ -325,9 +364,31 @@ def create_preview_app(
             return _attempt_view(session.attempt)
 
     @api.patch("/attempt/work")
-    def save_work(command: NotebookRequest, request: Request):
+    def save_work(command: WorkRequest, request: Request):
         with store.session(request.cookies.get(COOKIE)) as session:
             attempt = _active(session, command)
+            if isinstance(command, AccusationWorkRequest):
+                work = attempt.accusation_work
+                if work.draft == command.draft and work.prose == command.prose:
+                    return work
+                if work.revision != command.revision:
+                    raise HTTPException(
+                        409,
+                        "The accusation draft changed in another view. Review your edits and save again.",
+                    )
+                if any(
+                    source not in attempt.discovered
+                    for claim in command.draft.claims
+                    for source in claim.sources
+                ):
+                    raise HTTPException(
+                        422, "A cited source is unavailable in this investigation."
+                    )
+                updated = AccusationWork(
+                    work.revision + 1, command.draft, command.prose
+                )
+                session.attempt = replace(attempt, accusation_work=updated)
+                return updated
             known = {source.value for source in attempt.discovered} | {
                 statement_id(index) for index in range(len(attempt.statements))
             }
@@ -399,6 +460,8 @@ def create_preview_app(
         token = request.cookies.get(COOKIE)
         with store.session(token) as session:
             snapshot = _active(session, command)
+            if (saved := _saved_verdict(snapshot, command)) is not None:
+                return _verdict_view(saved)
             if snapshot.accepted_proof is not None:
                 raise HTTPException(409, "This case is already solved.")
         try:
@@ -407,15 +470,21 @@ def create_preview_app(
             raise HTTPException(422, str(error)) from None
         with store.session(token) as session:
             current = _active(session, command)
+            if (saved := _saved_verdict(current, command)) is not None:
+                return _verdict_view(saved)
             if current.accepted_proof is not None:
                 raise HTTPException(409, "This case is already solved.")
-            if verdict.status is VerdictStatus.SUPPORTED:
-                session.attempt = replace(current, accepted_proof=command.draft)
-        return {
-            "status": verdict.status,
-            "gap": verdict.gap,
-            "claim_index": verdict.claim_index,
-        }
+            submission = Submission(
+                command.submission_id or uuid4(), command.draft, verdict
+            )
+            session.attempt = replace(
+                current,
+                submissions=(*current.submissions, submission),
+                accepted_proof=command.draft
+                if verdict.status is VerdictStatus.SUPPORTED
+                else None,
+            )
+        return _verdict_view(verdict)
 
     @api.post("/attempt/accusations/translate")
     def translate(command: TranslationRequest, request: Request):

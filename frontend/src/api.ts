@@ -40,6 +40,8 @@ export type Attempt = {
   timeline: TimelineEntry[];
   notes: Note[];
   notebook_revision: number;
+  accusation_work: AccusationWork;
+  prior_verdicts: Verdict[];
   leads: Lead[];
   evidence: EvidenceRef[];
   witnesses: Witness[];
@@ -57,6 +59,7 @@ export type Claim = Sources & (
   | { kind: "incident_photo_by"; person: Staff | null }
 );
 export type Draft = { suspect: Staff | null; claims: Claim[] };
+export type AccusationWork = { revision: number; draft: Draft; prose: string };
 export type Verdict = {
   status: "supported" | "unsupported" | "inconclusive";
   gap: string | null;

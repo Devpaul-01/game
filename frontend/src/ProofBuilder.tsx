@@ -33,7 +33,7 @@ function ClockField({ label, value, onChange }: {
   onChange: (value: string | null) => void;
 }) {
   return <label>{label}
-    <input placeholder="6:12" value={value ?? ""} pattern="6:[0-5][0-9](:00|:30)?"
+    <input maxLength={16} placeholder="6:12" value={value ?? ""} pattern="6:[0-5][0-9](:00|:30)?"
       onChange={(event) => onChange(event.target.value || null)} />
   </label>;
 }

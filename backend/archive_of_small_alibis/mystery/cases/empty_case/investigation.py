@@ -3,7 +3,7 @@ from enum import StrEnum
 from typing import Literal
 from uuid import UUID, uuid4
 
-from .accusation_draft import AccusationDraft
+from .accusation_draft import AccusationDraft, AccusationWork, Submission
 from .hints import Hint
 from .release import Evidence
 
@@ -184,6 +184,8 @@ class Attempt:
     hints: tuple[Hint, ...] = ()
     notes: tuple[Note, ...] = ()
     notebook_revision: int = 0
+    accusation_work: AccusationWork = AccusationWork()
+    submissions: tuple[Submission, ...] = ()
 
 
 def start_attempt() -> Attempt:

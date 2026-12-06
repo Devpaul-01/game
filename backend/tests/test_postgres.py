@@ -61,6 +61,50 @@ def test_resume_isolated_attempt_and_keep_archived_attempt(database_url: str) ->
             ).status_code
             == 200
         )
+        work = {
+            **command,
+            "kind": "accusation",
+            "revision": 0,
+            "draft": {
+                "suspect": "elias",
+                "claims": [
+                    {"kind": "public_door_opening", "time": "6:", "sources": ["E01"]},
+                ],
+            },
+            "prose": "Notes on the door log.",
+        }
+        saved_work = player.patch("/api/attempt/work", json=work).json()
+        assert saved_work["revision"] == 1
+        note = player.patch(
+            "/api/attempt/work",
+            json={
+                **command,
+                "kind": "notebook",
+                "revision": 0,
+                "note_id": str(uuid4()),
+                "note_kind": "annotation",
+                "text": "Compare the record and revision.",
+                "links": ["E01", "statement-1"],
+            },
+        ).json()["notes"][0]
+        submitted = player.post(
+            "/api/attempt/accusations",
+            json={
+                **command,
+                "submission_id": str(uuid4()),
+                "draft": {
+                    "suspect": "elias",
+                    "claims": [
+                        {
+                            "kind": "public_door_opening",
+                            "time": "6:12",
+                            "sources": ["E01"],
+                        },
+                    ],
+                },
+            },
+        ).json()
+        assert submitted["status"] == "unsupported"
         cookies = Cookies(player.cookies)
 
     with (
@@ -70,6 +114,9 @@ def test_resume_isolated_attempt_and_keep_archived_attempt(database_url: str) ->
         view = resumed.get("/api/attempt")
         assert view.status_code == 200
         assert view.json()["id"] == original["id"]
+        assert view.json()["accusation_work"] == saved_work
+        assert view.json()["notes"] == [note]
+        assert view.json()["prior_verdicts"] == [submitted]
         assert len(view.json()["witnesses"][0]["statements"]) == 2
         assert resumed.get("/api/attempt/evidence/E02").status_code == 200
         assert resumed.cookies[COOKIE] == cookies[COOKIE]
