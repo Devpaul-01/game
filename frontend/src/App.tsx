@@ -131,8 +131,11 @@ export default function App() {
       return;
     }
     if (!attempt) {
-      await send("/session");
-      setAttempt(await send<Attempt>("/attempt/start"));
+      const begin = async () => {
+        await send("/session");
+        return send<Attempt>("/attempt/start");
+      };
+      setAttempt(await (navigator.locks?.request("alibis-start-attempt", begin) ?? begin()));
     }
     setPage("leads");
   }
