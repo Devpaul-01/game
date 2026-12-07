@@ -1,3 +1,5 @@
+import { useRef } from "react";
+
 import { claimLabels, names } from "./api";
 import type { Claim, Draft, EvidenceRef, Staff } from "./api";
 
@@ -78,6 +80,8 @@ export function ProofBuilder({ draft, setDraft, evidence, places, pending, onSub
   pending: boolean;
   onSubmit: () => void;
 }) {
+  const addedClaim = useRef<number | null>(null);
+
   function updateClaim(index: number, updated: Claim) {
     setDraft({ ...draft, claims: draft.claims.map((claim, position) => position === index ? updated : claim) });
   }
@@ -87,7 +91,12 @@ export function ProofBuilder({ draft, setDraft, evidence, places, pending, onSub
     {draft.claims.map((claim, index) => <fieldset className="claim" key={index}>
       <legend>Claim {index + 1}</legend>
       <label>Claim type
-        <select value={claim.kind} onChange={(event) => updateClaim(index, emptyClaim(event.target.value as Claim["kind"]))}>
+        <select value={claim.kind} ref={(field) => {
+          if (field && addedClaim.current === index) {
+            addedClaim.current = null;
+            field.focus();
+          }
+        }} onChange={(event) => updateClaim(index, emptyClaim(event.target.value as Claim["kind"]))}>
           {kinds.map((kind) => <option value={kind} key={kind}>{claimLabels[kind]}</option>)}
         </select>
       </label>
@@ -107,7 +116,10 @@ export function ProofBuilder({ draft, setDraft, evidence, places, pending, onSub
     </fieldset>)}
     <div className="actions">
       <button type="button" className="secondary" disabled={draft.claims.length >= 12}
-        onClick={() => setDraft({ ...draft, claims: [...draft.claims, emptyClaim("removal_window")] })}>Add claim</button>
+        onClick={() => {
+          addedClaim.current = draft.claims.length;
+          setDraft({ ...draft, claims: [...draft.claims, emptyClaim("removal_window")] });
+        }}>Add claim</button>
       <button type="submit" disabled={pending}>{pending ? "Checking proof…" : "Submit accusation"}</button>
     </div>
   </form>;
