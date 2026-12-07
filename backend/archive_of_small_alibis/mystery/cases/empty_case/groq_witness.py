@@ -1,5 +1,4 @@
 import json
-from dataclasses import asdict
 
 from ....groq import GroqUnavailable, completion
 from .witness_dialogue import RenderingUnavailable, RenderRequest
@@ -21,7 +20,13 @@ class GroqWitnessRenderer:
                 {
                     "role": "user",
                     "content": json.dumps(
-                        asdict(request), ensure_ascii=False, separators=(",", ":")
+                        {
+                            "question": request.question,
+                            "record": request.record,
+                            "options": request.options,
+                        },
+                        ensure_ascii=False,
+                        separators=(",", ":"),
                     ),
                 },
             ],

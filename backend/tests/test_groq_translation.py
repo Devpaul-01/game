@@ -10,6 +10,10 @@ from archive_of_small_alibis.mystery.cases.empty_case.groq_translation import (
 from archive_of_small_alibis.mystery.cases.empty_case.groq_witness import (
     GroqWitnessRenderer,
 )
+from archive_of_small_alibis.mystery.cases.empty_case.investigation import (
+    Witness,
+    start_attempt,
+)
 from archive_of_small_alibis.mystery.cases.empty_case.release import Evidence
 from archive_of_small_alibis.mystery.cases.empty_case.translation import (
     TranslationStatus,
@@ -18,6 +22,8 @@ from archive_of_small_alibis.mystery.cases.empty_case.translation import (
 from archive_of_small_alibis.mystery.cases.empty_case.witness_dialogue import (
     RenderingUnavailable,
     RenderRequest,
+    prepare_turn,
+    render_turn,
 )
 
 
@@ -150,3 +156,37 @@ def test_witness_request_has_only_allowed_variant_ids_and_bounded_output(monkeyp
             RenderRequest("x" * 1000, None, request.meaning, request.options),
             timeout_ms=5000,
         )
+
+
+def test_authored_witness_revision_fits_the_groq_request_budget(monkeypatch):
+    recorded = stub_response(
+        monkeypatch,
+        200,
+        {
+            "choices": [
+                {
+                    "finish_reason": "stop",
+                    "message": {"content": '{"variant_id":"alternate"}'},
+                }
+            ]
+        },
+    )
+    turn = prepare_turn(
+        start_attempt(),
+        Witness.MARA,
+        "What could you see when the door opened?",
+        Evidence.PUBLIC_DOOR_LOG,
+    )
+    assert turn is not None
+    reply, status = render_turn(turn, GroqWitnessRenderer("test-key"))
+    assert status == "rendered" and reply == turn.render.options["alternate"]
+    payload = recorded["payload"]
+    assert json.loads(payload["messages"][1]["content"]) == {
+        "question": turn.render.question,
+        "record": "Public door log",
+        "options": turn.render.options,
+    }
+    assert (
+        len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode())
+        <= 960
+    )
