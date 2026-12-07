@@ -26,3 +26,37 @@ test("an incomplete draft and the previous verdict reopen after reload", async (
   await page.getByText("Previous submission results (1)", { exact: true }).click();
   await expect(page.getByText(/This claim does not help identify/)).toBeVisible();
 });
+
+test("a lost draft-save response preserves the edit and retry reuses the committed revision", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Start Investigation" }).click();
+  await page.getByRole("button", { name: "Accusation", exact: true }).click();
+  await page.getByLabel("Suspect").selectOption("elias");
+  await expect(page.getByText("Draft saved.", { exact: true })).toBeVisible();
+  const before = await (await page.request.get("/api/attempt")).json();
+
+  let interrupted = false;
+  await page.route("**/api/attempt/work", async (route) => {
+    if (!interrupted && route.request().method() === "PATCH") {
+      const saved = await route.fetch();
+      expect(saved.ok()).toBe(true);
+      interrupted = true;
+      await route.abort("failed");
+    } else {
+      await route.continue();
+    }
+  });
+  await page.getByText("Describe your accusation in your own words").click();
+  const prose = page.getByLabel("Accusation in your own words");
+  await prose.fill("Compare the door log with the reports.");
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(prose).toHaveValue("Compare the door log with the reports.");
+  await expect(page.getByLabel("Suspect")).toHaveValue("elias");
+  await expect(page.getByText("Draft saved.", { exact: true })).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Retry draft save" }).click();
+  await expect(page.getByText("Draft saved.", { exact: true })).toBeVisible();
+  const after = await (await page.request.get("/api/attempt")).json();
+  expect(after.accusation_work.revision).toBe(before.accusation_work.revision + 1);
+  expect(after.accusation_work.prose).toBe("Compare the door log with the reports.");
+});
