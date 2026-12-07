@@ -1,0 +1,119 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      ALIBIS_TEST_DATABASE_URL: postgresql://alibis:alibis_test@127.0.0.1:5432/alibis_test
+      GROQ_API_KEY: ""
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: alibis_test
+          POSTGRES_USER: alibis
+          POSTGRES_PASSWORD: alibis_test
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U alibis -d alibis_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.13.6"
+          python-version: "3.14"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Check backend with PostgreSQL
+        run: |
+          uv run --project backend --locked ruff check backend
+          uv run --project backend --locked ruff format --check backend
+          uv run --project backend --locked pytest backend/tests
+
+      - name: Check frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+          npm run typecheck
+
+      - name: Apply migrations for hosted checks
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          for migration in backend/migrations/*.sql; do
+            docker exec -i "$POSTGRES_CONTAINER" psql -X --set=ON_ERROR_STOP=1 \
+              --username=alibis --dbname=alibis_test < "$migration"
+          done
+
+      - name: Build Linux image
+        run: docker build --tag alibis-ci .
+
+      - name: Check the packaged service
+        env:
+          ALIBIS_DATABASE_URL: ${{ env.ALIBIS_TEST_DATABASE_URL }}
+        run: |
+          app_host=playtest.example.test
+          app_port=48732
+          app_url="http://127.0.0.1:$app_port"
+          container=$(docker run --detach --network host \
+            --env ALIBIS_DATABASE_URL \
+            --env "ALIBIS_PUBLIC_ORIGIN=https://$app_host" \
+            --env ALIBIS_PLAYTEST_CONTACT=privacy@example.test \
+            --env "PORT=$app_port" alibis-ci)
+          cleanup() {
+            if [[ $? -ne 0 ]]; then docker logs "$container"; fi
+            docker rm --force "$container" >/dev/null
+          }
+          trap cleanup EXIT
+          curl --fail --silent --show-error --retry 30 --retry-connrefused \
+            --retry-delay 1 --retry-max-time 60 --max-time 5 \
+            --header 'Host: healthcheck.railway.app' "$app_url/health/ready"
+          index=$(curl --fail --silent --show-error --header "Host: $app_host" "$app_url/")
+          asset=$(grep -oE '/assets/[^"[:space:]]+\.js' <<< "$index")
+          curl --fail --silent --show-error --header "Host: $app_host" --output /dev/null "$app_url$asset"
+          curl --fail --silent --show-error --header "Host: $app_host" --output /dev/null "$app_url/api/case"
+
+      - name: Install Playwright Chromium
+        working-directory: frontend
+        run: npx playwright install --with-deps chromium
+
+      - name: Run Chromium against HTTPS and PostgreSQL
+        working-directory: frontend
+        env:
+          ALIBIS_DATABASE_URL: ${{ env.ALIBIS_TEST_DATABASE_URL }}
+          ALIBIS_E2E_TLS_CERT: ${{ runner.temp }}/alibis-cert.pem
+          ALIBIS_E2E_TLS_KEY: ${{ runner.temp }}/alibis-key.pem
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=127.0.0.1 \
+            -addext subjectAltName=IP:127.0.0.1 \
+            -keyout "$ALIBIS_E2E_TLS_KEY" -out "$ALIBIS_E2E_TLS_CERT"
+          npm run test:e2e

@@ -102,3 +102,7 @@ npm --prefix frontend run test:e2e
 Run the same Chromium suite against local HTTPS by setting `ALIBIS_DATABASE_URL` to a migrated test database and `ALIBIS_E2E_TLS_CERT` and `ALIBIS_E2E_TLS_KEY` to local PEM files. Use a test certificate for `127.0.0.1`. Playwright starts the app in public-origin mode and accepts the test certificate for this run. The suite then includes the secure save-cookie and foreign-origin checks.
 
 To use an installed desktop browser, set `ALIBIS_E2E_CHANNEL=chrome` for Chrome or `ALIBIS_E2E_CHANNEL=msedge` for Edge before running Playwright. Leave it unset to use the Playwright Chromium build. The same HTTPS and PostgreSQL settings work with either installed browser.
+
+### GitHub Actions
+
+CI runs on pull requests, pushes to `main`, and manual runs. The Ubuntu job runs the locked backend checks with temporary PostgreSQL schemas, checks the frontend, and builds and starts the Linux image against PostgreSQL. It verifies the packaged service's readiness, frontend bundle, and case API, then runs Playwright Chromium over local HTTPS. The live Groq smoke is run separately. [CI workflow](.github/workflows/ci.yml)
