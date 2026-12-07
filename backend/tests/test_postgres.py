@@ -1,3 +1,4 @@
+from hashlib import sha256
 from os import getenv
 from pathlib import Path
 from uuid import uuid4
@@ -143,6 +144,36 @@ def test_resume_isolated_attempt_and_keep_archived_attempt(database_url: str) ->
         ).fetchone()
         assert old is not None and "E02" in old[0]["discovered"]
         assert db.execute("SELECT count(*) FROM case_attempt").fetchone() == (3,)
+
+
+def test_expired_credential_loses_access_without_deleting_save(
+    database_url: str,
+) -> None:
+    with client_for(database_url) as player:
+        assert player.post("/api/session").status_code == 204
+        original = player.post("/api/attempt/start").json()
+        token = player.cookies[COOKIE]
+        digest = sha256(token.encode()).digest()
+
+        with connect(database_url) as db:
+            db.execute(
+                """UPDATE browser_session SET expires_at = now() - interval '1 second'
+                   WHERE credential_digest = %s""",
+                (digest,),
+            )
+
+        expired = player.get("/api/attempt")
+        assert expired.status_code == 401
+        assert "set-cookie" not in expired.headers
+        assert player.post("/api/session").status_code == 204
+        assert player.cookies[COOKIE] != token
+        assert player.get("/api/attempt").status_code == 404
+        assert player.post("/api/attempt/start").json()["id"] != original["id"]
+
+    with connect(database_url) as db:
+        assert db.execute(
+            "SELECT id::text FROM case_attempt WHERE credential_digest = %s", (digest,)
+        ).fetchone() == (original["id"],)
 
 
 def test_resume_accepted_proof_and_verified_editor_result(database_url: str) -> None:
