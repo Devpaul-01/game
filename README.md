@@ -69,7 +69,7 @@ Application logs include `operation`, `outcome`, and `elapsed_ms` for live rende
 
 The Dockerfile builds the React bundle and installs only the locked Python runtime dependencies. It serves both from one process on Railway's `PORT`, or port 8000 locally. Build from the repository root with `docker build -t archive-of-small-alibis .`. Railway reads `railway.toml` and waits for `/health/ready` before switching traffic. The Railway probe hostname has access to the health routes.
 
-Apply the PostgreSQL migrations before starting the candidate. Set `ALIBIS_DATABASE_URL` to the backend's TLS-enabled PostgreSQL connection string and `ALIBIS_PUBLIC_ORIGIN` to the exact public HTTPS origin. Set `ALIBIS_PLAYTEST_CONTACT` to the operator?s public contact for deletion inquiries before sharing the playtest. The hosted case cover shows this contact alongside the retention policy. Set `GROQ_API_KEY` only after verifying Groq?s organization-level data controls for the intended environment. Configure these values as service variables. Verify readiness, browser save isolation, and resume using the deployed HTTPS origin. [Railway health checks](https://docs.railway.com/deployments/healthchecks)
+Apply the PostgreSQL migrations before starting the candidate. Set `ALIBIS_DATABASE_URL` to the backend's TLS-enabled PostgreSQL connection string and `ALIBIS_PUBLIC_ORIGIN` to the exact public HTTPS origin. Set `ALIBIS_PLAYTEST_CONTACT` to the operator's public contact for deletion inquiries before sharing the playtest. The hosted case cover shows this contact alongside the retention policy. Set `GROQ_API_KEY` only after verifying Groq's organization-level data controls for the intended environment. Configure these values as service variables. Verify readiness, browser save isolation, and resume using the deployed HTTPS origin. [Railway health checks](https://docs.railway.com/deployments/healthchecks)
 
 ## Checks
 
@@ -90,3 +90,5 @@ npm --prefix frontend run test:e2e
 ```
 
 Run the same Chromium suite against local HTTPS by setting `ALIBIS_DATABASE_URL` to a migrated test database and `ALIBIS_E2E_TLS_CERT` and `ALIBIS_E2E_TLS_KEY` to local PEM files. Use a test certificate for `127.0.0.1`. Playwright starts the app in public-origin mode and accepts the test certificate for this run. The suite then includes the secure save-cookie and foreign-origin checks.
+
+To use an installed desktop browser, set `ALIBIS_E2E_CHANNEL=chrome` for Chrome or `ALIBIS_E2E_CHANNEL=msedge` for Edge before running Playwright. Leave it unset to use the Playwright Chromium build. The same HTTPS and PostgreSQL settings work with either installed browser.

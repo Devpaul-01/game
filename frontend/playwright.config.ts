@@ -1,5 +1,9 @@
 import { defineConfig, devices } from "@playwright/test";
 
+const channel = process.env.ALIBIS_E2E_CHANNEL;
+if (channel && channel !== "chrome" && channel !== "msedge") {
+  throw new Error("ALIBIS_E2E_CHANNEL must be chrome or msedge.");
+}
 const cert = process.env.ALIBIS_E2E_TLS_CERT;
 const key = process.env.ALIBIS_E2E_TLS_KEY;
 const https = Boolean(cert && key);
@@ -13,7 +17,7 @@ export default defineConfig({
   timeout: 180_000,
   expect: { timeout: 15_000 },
   workers: 1,
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [{ name: channel || "chromium", use: { ...devices["Desktop Chrome"], channel } }],
   use: { baseURL: origin, ignoreHTTPSErrors: https, launchOptions: { timeout: 120_000 } },
   webServer: {
     cwd: "..",
