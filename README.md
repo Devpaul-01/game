@@ -20,6 +20,16 @@ The Empty Case lives in `mystery/cases/empty_case` within the server package. Th
 
 To enable optional prose translation in the local preview, set `GROQ_API_KEY` for the server process. Each player must opt in before translating. The structured builder remains available without a key or if translation fails. The same credential enables optional live witness rendering. The player confirms the interview notice before sending a question. Prepared replies remain available during provider failure.
 
+### Live Groq smoke test
+
+Set `GROQ_API_KEY` in the shell and run the smoke tests explicitly from the repository root.
+
+```sh
+uv run --project backend --locked pytest backend/smoke/live_groq.py -q
+```
+
+If the key is in `.env`, add `--env-file .env` before `pytest`. The tests use the production adapters with synthetic input from a fresh case. They check that Groq can select an authored witness reply and return a claim with its cited record for review. The regular test suite uses fakes. Verify the Groq organization's Zero Data Retention setting before enabling live play for the public. [Groq data controls](https://console.groq.com/docs/your-data)
+
 ## Local development
 
 Use Python 3.14 with uv and Node.js 24 with npm. Run these commands from the repository root. In Windows PowerShell, use `npm.cmd` if running the npm PowerShell script is restricted. [uv installation guide](https://docs.astral.sh/uv/getting-started/installation/)
