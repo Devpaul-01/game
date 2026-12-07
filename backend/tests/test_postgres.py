@@ -1,6 +1,8 @@
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from os import getenv
 from pathlib import Path
+from threading import Event
 from uuid import uuid4
 
 import pytest
@@ -174,6 +176,64 @@ def test_expired_credential_loses_access_without_deleting_save(
         assert db.execute(
             "SELECT id::text FROM case_attempt WHERE credential_digest = %s", (digest,)
         ).fetchone() == (original["id"],)
+
+
+def test_restart_rejects_a_live_reply_already_in_flight(
+    database_url: str, caplog
+) -> None:
+    rendering = Event()
+    release = Event()
+
+    class PausedRenderer:
+        def generate(self, request, *, timeout_ms):
+            rendering.set()
+            if not release.wait(timeout=15):
+                raise TimeoutError
+            return '{"variant_id":"original"}'
+
+    caplog.set_level("INFO", logger="uvicorn.error")
+    app = create_preview_app(
+        database_url=database_url, witness_renderer=PausedRenderer()
+    )
+    with TestClient(app, base_url=ORIGIN, headers={"Origin": ORIGIN}) as player:
+        assert player.post("/api/session").status_code == 204
+        original = player.post("/api/attempt/start").json()
+        command = {
+            "attempt_id": original["id"],
+            "case_version": original["case_version"],
+        }
+        turn = {
+            **command,
+            "question": "How do you explain this?",
+            "evidence": "E01",
+            "mode": "live",
+            "consent": True,
+            "operation_id": str(uuid4()),
+        }
+        with (
+            client_for(database_url, Cookies(player.cookies)) as other_tab,
+            ThreadPoolExecutor(max_workers=1) as executor,
+        ):
+            pending = executor.submit(
+                player.post, "/api/attempt/interviews/mara/live", json=turn
+            )
+            try:
+                assert rendering.wait(timeout=10)
+                restarted = other_tab.post(
+                    "/api/attempt/restart", json={**command, "confirmed": True}
+                )
+                assert restarted.status_code == 200
+            finally:
+                release.set()
+            assert pending.result(timeout=10).status_code == 409
+            assert "operation=witness outcome=rendered " in caplog.text
+            assert other_tab.get("/api/attempt").json() == restarted.json()
+
+    with connect(database_url) as db:
+        archived = db.execute(
+            "SELECT state FROM case_attempt WHERE id = %s", (original["id"],)
+        ).fetchone()
+        assert archived is not None and "E02" not in archived[0]["discovered"]
 
 
 def test_resume_accepted_proof_and_verified_editor_result(database_url: str) -> None:
