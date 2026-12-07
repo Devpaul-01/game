@@ -6,13 +6,13 @@ from ....groq import GroqUnavailable, completion
 from .translation import ProviderUnavailable, TranslationRequest
 
 
-def _structured_schema(node: Any) -> Any:
+def _structured_schema(node: Any, definitions: dict[str, Any]) -> Any:
     if isinstance(node, list):
-        return [_structured_schema(value) for value in node]
+        return [_structured_schema(value, definitions) for value in node]
     if isinstance(node, dict):
         # Discriminated claims remain distinguishable by their literal kind.
-        return {
-            ("anyOf" if key == "oneOf" else key): _structured_schema(value)
+        schema = {
+            ("anyOf" if key == "oneOf" else key): _structured_schema(value, definitions)
             for key, value in node.items()
             if key
             not in {
@@ -24,6 +24,21 @@ def _structured_schema(node: Any) -> Any:
                 "maxItems",
             }
         }
+        # Groq's strict anyOf expects object branches that can be distinguished.
+        alternatives = schema.get("anyOf", ())
+        if len(alternatives) == 2 and alternatives[1] == {"type": "null"}:
+            value = alternatives[0]
+            reference = value.get("$ref", "")
+            if reference.startswith("#/$defs/"):
+                value = definitions.get(reference.removeprefix("#/$defs/"), value)
+            if value.get("type") == "string":
+                del schema["anyOf"]
+                schema.update(
+                    _structured_schema(value, definitions), type=["string", "null"]
+                )
+                if "enum" in schema:
+                    schema["enum"] = [*schema["enum"], None]
+        return schema
     return node
 
 
@@ -50,7 +65,10 @@ class GroqTranslationProvider:
                 "json_schema": {
                     "name": "accusation_draft",
                     "strict": True,
-                    "schema": _structured_schema(request.response_schema),
+                    "schema": _structured_schema(
+                        request.response_schema,
+                        request.response_schema.get("$defs", {}),
+                    ),
                 },
             },
         }

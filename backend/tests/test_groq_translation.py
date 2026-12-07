@@ -97,6 +97,17 @@ def test_groq_adapter_sends_the_scoped_schema_request(
     assert [item["source_id"] for item in user["evidence"]] == ["E01"]
     schema = payload["response_format"]["json_schema"]
     assert schema["strict"] and "discriminator" not in json.dumps(schema)
+    proposal_schema = schema["schema"]
+    staff = proposal_schema["properties"]["suspect"]
+    assert staff == {
+        "type": ["string", "null"],
+        "enum": ["mara", "elias", "jo", None],
+    }
+    claim_schemas = proposal_schema["$defs"]
+    assert claim_schemas["LocationDraft"]["properties"]["person"] == staff
+    assert claim_schemas["DoorDraft"]["properties"]["time"] == {
+        "type": ["string", "null"],
+    }
     assert "E08" not in json.dumps(payload)
 
 
